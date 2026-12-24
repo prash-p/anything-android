@@ -87,6 +87,32 @@ data class SearchPage(
     val results: List<SearchResult> = emptyList(),
 )
 
+/** "Did you mean …?": another spelling of a search that finds more. */
+@Serializable
+data class Suggestion(
+    /** The search with the doubtful words replaced, ready to be asked. */
+    val text: String,
+    val corrections: List<Correction> = emptyList(),
+    /** How many results that search finds. */
+    val hits: Int = 0,
+)
+
+/** What is indexed and how: the part of the engine's settings that the app shows. */
+data class IndexSettings(
+    /** The folders that are indexed. */
+    val roots: List<String> = emptyList(),
+    /** Those of them whose files are found by name only. */
+    val namesOnly: List<String> = emptyList(),
+    /** Folders that are left out, with everything in them. */
+    val excludedFolders: List<String> = emptyList(),
+    /** Names (`*.tmp`, `node_modules`) and paths that are left out. */
+    val excludePatterns: List<String> = emptyList(),
+    /** Files and folders whose names begin with a dot are indexed as well. */
+    val indexHidden: Boolean = false,
+    /** The text inside files is read; otherwise only names are found. */
+    val readsContents: Boolean = true,
+)
+
 /** What the engine is doing. */
 @Serializable
 data class EngineStatus(

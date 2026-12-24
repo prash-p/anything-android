@@ -48,6 +48,20 @@ class Engine private constructor(private var handle: Long) : Closeable {
         call { Native.search(it, json.encodeToString(SearchRequest.serializer(), request), offset, limit) }
             ?.let { json.decodeFromString(SearchPage.serializer(), it) }
 
+    /**
+     * "Did you mean …?" for a search that found [found] results, which is
+     * few. Asked once the results are on the screen: it searches again.
+     * Null when no other spelling finds more, and when the next search is
+     * asked first.
+     */
+    fun suggest(request: SearchRequest, found: Int): Suggestion? =
+        call { Native.suggest(it, json.encodeToString(SearchRequest.serializer(), request), found) }
+            ?.let { json.decodeFromString(Suggestion.serializer(), it) }
+
+    /** The app itself created, changed or deleted these: their folders are looked at again at once. */
+    fun pathsChanged(paths: List<String>) =
+        call { Native.pathsChanged(it, JsonArray(paths.map(::JsonPrimitive)).toString()) }
+
     /** The text of a result with the words of the last search marked. */
     fun preview(id: Long, maxBytes: Int = 512 * 1024): Preview? =
         call { Native.preview(it, id, maxBytes) }
@@ -56,17 +70,43 @@ class Engine private constructor(private var handle: Long) : Closeable {
     fun status(): EngineStatus =
         json.decodeFromString(EngineStatus.serializer(), call { Native.status(it) })
 
+    /** What is indexed and how. */
+    fun settings(): IndexSettings {
+        val config = config()
+        return IndexSettings(
+            roots = strings(config["roots"]),
+            namesOnly = strings(config["names_only"]),
+            excludedFolders = strings(config["excluded_folders"]),
+            excludePatterns = strings(config["exclude"]),
+            indexHidden = config["index_hidden"]?.jsonPrimitive?.booleanOrNull ?: false,
+            readsContents = config["index_contents"]?.jsonPrimitive?.booleanOrNull ?: true,
+        )
+    }
+
     /** The folders that are indexed. */
-    fun roots(): List<String> = strings(config()["roots"])
+    fun roots(): List<String> = settings().roots
 
     /** The folders that are left out. */
-    fun excludedFolders(): List<String> = strings(config()["excluded_folders"])
+    fun excludedFolders(): List<String> = settings().excludedFolders
 
     /** Whether the text inside files is read, or only their names. */
-    fun readsContents(): Boolean =
-        config()["index_contents"]?.jsonPrimitive?.booleanOrNull ?: true
+    fun readsContents(): Boolean = settings().readsContents
 
     fun setReadsContents(read: Boolean) = change("index_contents", JsonPrimitive(read))
+
+    /** Index files and folders whose names begin with a dot as well, or not. */
+    fun setIndexHidden(hidden: Boolean) = change("index_hidden", JsonPrimitive(hidden))
+
+    /** The names and paths that are left out: `*.tmp`, `node_modules`, `/storage/emulated/0/tmp`. */
+    fun setExcludePatterns(patterns: List<String>) =
+        change("exclude", JsonArray(patterns.map(::JsonPrimitive)))
+
+    /** Find the files of an indexed folder by name only, or read them. */
+    fun setNamesOnly(root: String, namesOnly: Boolean) {
+        val listed = strings(config()["names_only"])
+        val changed = if (namesOnly) (listed + root).distinct() else listed - root
+        if (changed != listed) change("names_only", JsonArray(changed.map(::JsonPrimitive)))
+    }
 
     /** Index a folder. Returns its path as the engine writes it. */
     fun addRoot(path: String, readContents: Boolean = true): String =

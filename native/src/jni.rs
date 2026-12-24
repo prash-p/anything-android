@@ -144,6 +144,51 @@ pub extern "system" fn Java_io_github_prashp_anything_engine_Native_search<'loca
     .resolve::<ThrowRuntimeExAndDefault>()
 }
 
+/// `String suggest(long handle, String request, int found)`: another
+/// spelling of a search that found little, as JSON, or null.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_io_github_prashp_anything_engine_Native_suggest<'local>(
+    mut env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+    handle: jlong,
+    request: JString<'local>,
+    found: jint,
+) -> JString<'local> {
+    env.with_env(|env| -> Result<JString<'local>, Failure> {
+        // SAFETY: see `session`.
+        let session = unsafe { session(handle)? };
+        let request = request.try_to_string(env)?;
+        let request: Request = serde_json::from_str(&request)
+            .map_err(|e| failure(format!("not a search request: {e}")))?;
+        match session.suggest(&request, found.max(0) as usize) {
+            Some(suggestion) => json(env, &suggestion),
+            None => Ok(JString::null()),
+        }
+    })
+    .resolve::<ThrowRuntimeExAndDefault>()
+}
+
+/// `void pathsChanged(long handle, String paths)`: a JSON array of paths
+/// that the app itself created, changed or deleted.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_io_github_prashp_anything_engine_Native_pathsChanged<'local>(
+    mut env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+    handle: jlong,
+    paths: JString<'local>,
+) {
+    env.with_env(|env| -> Result<(), Failure> {
+        // SAFETY: see `session`.
+        let session = unsafe { session(handle)? };
+        let paths = paths.try_to_string(env)?;
+        let paths: Vec<String> = serde_json::from_str(&paths)
+            .map_err(|e| failure(format!("not a list of paths: {e}")))?;
+        session.paths_changed(&paths);
+        Ok(())
+    })
+    .resolve::<ThrowRuntimeExAndDefault>()
+}
+
 /// `String preview(long handle, long id, int maxBytes)`: the text of a
 /// document as JSON, or null when the index has none for it.
 #[unsafe(no_mangle)]

@@ -18,17 +18,35 @@ Rust) behind an interface written for a phone (Kotlin, Jetpack Compose).
 - **Names and contents together.** PDF, Word, Excel, PowerPoint,
   OpenDocument, RTF, e-books, web pages, plain text and source code; each
   result found by its text shows where the words are.
-- **Forgives typing mistakes.** `recieve` finds `receive`, and says so.
+- **Forgives typing mistakes.** `recieve` finds `receive`, and says so; and
+  where a misspelling does find a file or two, "Did you mean receive?" is
+  one touch away.
 - **One tap for a kind of file.** Documents, images, audio, video, archives,
   folders.
+- **The search language of the desktop program.** `"annual report"`,
+  `budget | forecast`, `-draft`, `*.pdf`, `ext:`, `type:`, `size:>10mb`,
+  `modified:7d`, `in:camera`, `regex:` — with a page in the app that says
+  how, whose examples can be touched.
+- **Names only, text only, match case, whole words, regular expressions**,
+  as the buttons next to the desktop's search box.
 - **Newest files first** when nothing is typed; by best match, date, name or
   size otherwise.
+- **Recent and saved searches.** The app remembers what was searched for
+  (not every letter on the way there), and the star keeps a search for good.
+  Both are under the empty search box.
 - **Learns what you open.** Among results that match equally well, the files
   you opened before come first.
 - **Open, share, show in folder, copy the path** — and read the text of a
   file as the index has it, with the words of the search marked.
-- **Current while it is open.** The index follows changes of the storage
-  while the app runs and catches up when it starts.
+- **Several results at once.** Touch and hold to select; share, delete or
+  copy the paths of all that are selected.
+- **You say what is indexed.** Add folders and take them away, leave folders
+  or names (`*.tmp`) out, have a folder found by name only, include hidden
+  files.
+- **Current.** The index follows changes of the storage while the app runs,
+  catches up when it starts, and is brought up to date a few times a day
+  while the app is closed. A first index of a full phone goes on when the
+  app is left, with a notification that says how far it is.
 - **Private.** The app has no permission to use the network. Nothing leaves
   the device.
 
@@ -37,31 +55,31 @@ Rust) behind an interface written for a phone (Kotlin, Jetpack Compose).
 | | |
 |---|---|
 | Engine for Android (`arm64-v8a`, `x86_64`) | builds |
-| Engine through JNI (search, pages of results, excerpts, corrections, settings, watching for changes) | tested on a desktop JVM |
-| Screens (search, results, nothing found, first screen, text of a file) | drawn in tests |
+| Engine through JNI (search, pages of results, excerpts, corrections, suggestions, settings, watching for changes) | tested on a desktop JVM |
+| Recent and saved searches | tested |
+| Screens (search, selection, searches to come back to, options, folders, choosing a folder, help, first screen, text of a file) | drawn in tests |
 | Debug APK | builds |
+| The service that keeps indexing alive, the scheduled catch-up, sharing and deleting files | written, **not yet run**: they need a device |
 | The app on a phone or an emulator | **not yet tried** |
 
 What is missing, roughly in the order it should come:
 
 1. **A run on real devices**, and what that turns up: the keyboard, the
    permission screen of different makers, how long a first index takes.
-2. **Indexing while the app is closed.** Android stops an app that is not in
-   front. The index is brought up to date when the app is opened; a first
-   index of a full phone should go on in a foreground service (with a
-   notification), and later changes be picked up by a scheduled job.
-3. **Text in scans and photos (OCR).** The desktop programs use the
+2. **Text in scans and photos (OCR).** The desktop programs use the
    recogniser of the system; here that is ML Kit, which needs a recogniser
    of its own in `anything-core`. Photos are most of what a phone holds, so
    this should only ever run while charging.
-4. **Parsers in a process of their own.** On the desktop a document is read
+3. **Parsers in a process of their own.** On the desktop a document is read
    by a second process, so a parser that crashes or hangs on a broken file
    harms nothing. An app cannot start itself a second time; the Android way
    is an isolated service. Until then documents are read inside the app.
-5. **Choosing folders.** Everything on the shared storage is indexed, but
-   for what Android lets no app read (`Android/data`, `Android/obb`). There
-   is no screen yet to add or leave out folders.
-6. **A release**: signing, a release build in CI, and the declaration that
+4. **What the desktop program has and the app has not:** pages of a
+   document shown as pictures, a bin to delete into (Android has none for
+   every kind of file, so the app deletes for good, after asking),
+   renaming, filters of one's own, and searching cloud folders that are not
+   on the device.
+5. **A release**: signing, a release build in CI, and the declaration that
    Google Play wants for access to all files.
 
 32-bit devices (`armeabi-v7a`) are left out on purpose.
@@ -92,9 +110,15 @@ app/      the app: Kotlin and Jetpack Compose
   `SearchViewModel` holds the state and talks to the engine off the main
   thread.
 
+- `Searches` are the recent and the saved searches, with the desktop
+  program's rules for what counts as one. `IndexingService` keeps the app
+  alive while much is indexed, and `CatchUpWorker` (WorkManager) brings the
+  index up to date while the app is closed.
+
 The app asks for access to all files (`MANAGE_EXTERNAL_STORAGE`; on Android
-8 to 10, `READ_EXTERNAL_STORAGE`). Without it Android shows an app only its
-own files and other apps' media, and there would be nothing to search.
+8 to 10, `WRITE_EXTERNAL_STORAGE`). Without it Android shows an app only its
+own files and other apps' media, and there would be nothing to search. It
+may show a notification while it indexes; it works the same if it may not.
 
 ## Building
 

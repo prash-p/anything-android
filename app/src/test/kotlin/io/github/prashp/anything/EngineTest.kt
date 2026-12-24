@@ -128,6 +128,65 @@ class EngineTest {
     }
 
     @Test
+    fun whatIsIndexedCanBeChanged() {
+        assertEquals(emptyList<String>(), engine.settings().namesOnly)
+        engine.setNamesOnly(docs.path, true)
+        assertTrue(engine.waitIdle(60_000))
+        assertEquals(listOf(docs.path), engine.settings().namesOnly)
+        assertEquals(0, engine.search(SearchRequest(text = "mountains"))!!.total)
+        engine.setNamesOnly(docs.path, false)
+        assertTrue(engine.waitIdle(60_000))
+        assertEquals(1, engine.search(SearchRequest(text = "mountains"))!!.total)
+
+        File(docs, ".secret.txt").writeText("hidden away")
+        File(docs, "scratch.tmp").writeText("of no interest")
+        engine.rescan()
+        assertTrue(engine.waitIdle(60_000))
+        assertEquals(0, engine.search(SearchRequest(text = "secret"))!!.total)
+        assertEquals(1, engine.search(SearchRequest(text = "scratch"))!!.total)
+
+        engine.setIndexHidden(true)
+        engine.setExcludePatterns(engine.settings().excludePatterns + "*.tmp")
+        assertTrue(engine.waitIdle(60_000))
+        val settings = engine.settings()
+        assertTrue(settings.indexHidden)
+        assertTrue("*.tmp" in settings.excludePatterns)
+        assertEquals(1, engine.search(SearchRequest(text = "secret"))!!.total)
+        assertEquals(0, engine.search(SearchRequest(text = "scratch"))!!.total)
+    }
+
+    @Test
+    fun anotherSpellingIsSuggestedWhenItFindsMore() {
+        repeat(12) { File(docs, "letter $it.txt").writeText("we will receive the parcel") }
+        File(docs, "typo.txt").writeText("did you recieve it")
+        engine.rescan()
+        assertTrue(engine.waitIdle(60_000))
+
+        val asked = SearchRequest(text = "recieve")
+        val found = engine.search(asked)!!
+        assertEquals(1, found.total)
+        val suggestion = engine.suggest(asked, found.total)!!
+        assertEquals("receive", suggestion.text)
+        assertEquals(12, suggestion.hits)
+        assertEquals("recieve", suggestion.corrections.single().typed)
+
+        val plenty = SearchRequest(text = "receive")
+        assertNull(engine.suggest(plenty, engine.search(plenty)!!.total))
+    }
+
+    @Test
+    fun aFileTheAppDeletedIsGoneAtOnce() {
+        val file = File(docs, "Holiday plan.txt")
+        assertTrue(file.delete())
+        engine.pathsChanged(listOf(file.path))
+        val gone = (0 until 100).any {
+            Thread.sleep(50)
+            engine.search(SearchRequest(text = "mountains"))!!.total == 0
+        }
+        assertTrue("the deleted file is still found", gone)
+    }
+
+    @Test
     fun aNewFileIsFoundWithoutBeingAskedFor() {
         File(docs, "invoice 2026.txt").writeText("to be paid by January")
         // The engine watches the folder; give it the moment it takes.

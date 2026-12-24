@@ -28,6 +28,9 @@
     <string name="order_newest">Newest</string>
     <string name="order_name">Name</string>
     <string name="order_largest">Largest</string>
+    <string name="menu_options">Search options…</string>
+    <string name="menu_folders">Folders…</string>
+    <string name="menu_help">How to search</string>
     <string name="menu_index">Index…</string>
     <string name="menu_rescan">Look for changes now</string>
 
@@ -43,17 +46,74 @@
     <string name="status_reading">Reading files… %1$s to go</string>
     <string name="nothing_found">Nothing found</string>
     <string name="nothing_found_hint">Check the spelling, or try fewer words.</string>
+    <string name="nothing_found_options">The search options narrow this search down. Try it without them.</string>
     <string name="nothing_found_busy">Files are still being read. More may turn up.</string>
     <string name="nothing_indexed">No files yet</string>
     <string name="nothing_indexed_busy">Looking through your files for the first time…</string>
 
+    <plurals name="results">
+        <item quantity="one">%1$s result</item>
+        <item quantity="other">%1$s results</item>
+    </plurals>
+    <string name="did_you_mean">Did you mean</string>
+
+    <!-- How a search is meant -->
+    <string name="options_search_in">Search in</string>
+    <string name="mode_all">Names and text</string>
+    <string name="mode_names">Names</string>
+    <string name="mode_contents">Text</string>
+    <string name="option_case">Match case</string>
+    <string name="option_case_hint">“Report” does not find “report”.</string>
+    <string name="option_words">Whole words</string>
+    <string name="option_words_hint">“art” does not find “party”.</string>
+    <string name="option_regex">Regular expression</string>
+    <string name="option_regex_hint">The search is a pattern, such as ^IMG_\\d+</string>
+    <string name="manner_names">names only</string>
+    <string name="manner_contents">text only</string>
+    <string name="manner_case">match case</string>
+    <string name="manner_words">whole words</string>
+    <string name="manner_regex">regular expression</string>
+
+    <!-- Searches to come back to -->
+    <string name="save_search">Keep this search</string>
+    <string name="unsave_search">No longer keep this search</string>
+    <string name="forget_search">Forget this search</string>
+    <string name="saved_searches">Saved searches</string>
+    <string name="recent_searches">Recent searches</string>
+    <string name="recent_clear">Forget all</string>
+
+    <!-- Selected results -->
+    <plurals name="selected">
+        <item quantity="one">%1$d selected</item>
+        <item quantity="other">%1$d selected</item>
+    </plurals>
+    <string name="selection_end">End the selection</string>
+    <string name="action_delete">Delete</string>
+    <string name="action_copy_paths">Copy paths</string>
+    <string name="action_select_all">Select all</string>
+    <plurals name="paths_copied">
+        <item quantity="one">Path copied</item>
+        <item quantity="other">%1$d paths copied</item>
+    </plurals>
+    <plurals name="delete_title">
+        <item quantity="one">Delete %1$d file?</item>
+        <item quantity="other">Delete %1$d files?</item>
+    </plurals>
+    <string name="delete_warning">They are deleted for good: there is no bin to take them back from. Folders are not deleted.</string>
+    <plurals name="deleted">
+        <item quantity="one">%1$d file deleted</item>
+        <item quantity="other">%1$d files deleted</item>
+    </plurals>
+    <plurals name="not_deleted">
+        <item quantity="one">%1$d file could not be deleted</item>
+        <item quantity="other">%1$d files could not be deleted</item>
+    </plurals>
+
     <!-- What can be done with a result -->
-    <string name="action_open">Open</string>
     <string name="action_share">Share</string>
     <string name="action_show_folder">Show in folder</string>
     <string name="action_show_text">Show text</string>
     <string name="action_copy_path">Copy path</string>
-    <string name="path_copied">Path copied</string>
     <string name="no_app_opens_this">No app on this device opens this file</string>
     <string name="cannot_show_folder">This folder cannot be shown in the Files app</string>
     <string name="no_text">The index has no text of this file.</string>
@@ -66,9 +126,70 @@
     <string name="index_text_read_value">%1$s of %2$s</string>
     <string name="index_unreadable">Without readable text</string>
     <string name="index_size">Size of the index</string>
-    <string name="index_folders">Indexed</string>
-    <string name="index_missing">not there</string>
     <string name="index_reads_contents">Search inside files</string>
     <string name="index_reads_contents_hint">Off: files are found by their names only.</string>
+    <string name="index_hidden">Hidden files and folders</string>
+    <string name="index_hidden_hint">Those whose names begin with a dot.</string>
+    <string name="index_watch">Changes are noticed</string>
+    <string name="index_watch_active">as they happen</string>
+    <string name="index_watch_limited">in some folders only</string>
+    <string name="index_watch_off">when looked for</string>
     <string name="index_version">Anything %1$s</string>
+
+    <!-- The folders -->
+    <string name="folders_title">Folders</string>
+    <string name="folders_indexed">Indexed folders</string>
+    <string name="folders_add">Add</string>
+    <string name="folders_none">No folder is indexed, so there is nothing to find.</string>
+    <string name="folders_remove">No longer index this folder</string>
+    <string name="folders_missing">Not there at the moment</string>
+    <string name="folders_names_only">Found by name only</string>
+    <string name="folders_names_only_do">Names only</string>
+    <string name="folders_read_text">Read text</string>
+    <string name="folders_left_out">Left out</string>
+    <string name="folders_left_out_none">Folders inside the indexed ones that are not to be searched.</string>
+    <string name="folders_take_back_in">Index this folder again</string>
+    <string name="folders_patterns">Names that are left out</string>
+    <string name="folders_patterns_hint">Files and folders of these names are not indexed, wherever they are. * stands for any characters.</string>
+    <string name="folders_pattern_remove">No longer leave this out</string>
+    <string name="folders_pattern_example">*.tmp</string>
+    <string name="folders_how">How files are indexed</string>
+    <string name="picker_index">Index a folder</string>
+    <string name="picker_leave_out">Leave a folder out</string>
+    <string name="picker_places">Choose where to begin</string>
+    <string name="picker_up">Up</string>
+    <string name="picker_empty">No folders in here</string>
+    <string name="picker_choose">Use this folder</string>
+    <string name="picker_cancel">Cancel</string>
+
+    <!-- Indexing while the app is not on the screen -->
+    <string name="indexing_channel">Indexing</string>
+    <string name="indexing_title">Getting to know your files</string>
+    <string name="indexing_finishing">Finishing…</string>
+
+    <!-- How to search -->
+    <string name="help_title">How to search</string>
+    <string name="help_words">Words</string>
+    <string name="help_filters">Filters</string>
+    <string name="help_words_all">Both words, anywhere in the name, the path or the text of a file</string>
+    <string name="help_words_phrase">These words, one after the other</string>
+    <string name="help_words_either">Either of them (also: budget OR forecast)</string>
+    <string name="help_words_without">Without this word (also: !draft, NOT draft)</string>
+    <string name="help_words_wildcards">* stands for any characters, ? for one</string>
+    <string name="help_words_inside">Inside words too: finds fetchAccountBalance</string>
+    <string name="help_words_path">A word with a / is looked for in the whole path</string>
+    <string name="help_filter_ext">Files with one of these extensions</string>
+    <string name="help_filter_type">Files of a kind: folder, doc, pdf, sheet, slides, text, code, image, audio, video, archive, exe, ebook</string>
+    <string name="help_filter_not">All but these</string>
+    <string name="help_filter_name">In the name of the file only</string>
+    <string name="help_filter_path">Anywhere in its path</string>
+    <string name="help_filter_content">In the text of files only</string>
+    <string name="help_filter_in">Only what is in a folder of that name, or in that one folder</string>
+    <string name="help_filter_folder">Only folders, only files</string>
+    <string name="help_filter_size">By size (also: empty, tiny, small, medium, large, huge)</string>
+    <string name="help_filter_modified">By when it was last changed: yesterday, thisweek, lastmonth, 2w, 6m, 1y</string>
+    <string name="help_filter_month">In a month; so in a year, or on a day</string>
+    <string name="help_filter_between">Between the two</string>
+    <string name="help_filter_regex">A regular expression</string>
+    <string name="help_more">Touch an example to search for it. Touch and hold a result to select it; more can be selected then, and shared, deleted or shown in their folder. The star in the search box keeps a search.</string>
 </resources>

@@ -19,6 +19,12 @@ internal object Native {
     /** A page of results, or null when a later search took its place. */
     @JvmStatic external fun search(handle: Long, request: String, offset: Int, limit: Int): String?
 
+    /** Another spelling of a search that found little, or null. */
+    @JvmStatic external fun suggest(handle: Long, request: String, found: Int): String?
+
+    /** A JSON array of paths that the app itself created, changed or deleted. */
+    @JvmStatic external fun pathsChanged(handle: Long, paths: String)
+
     /** The text of a document, or null when the index has none for it. */
     @JvmStatic external fun preview(handle: Long, id: Long, maxBytes: Int): String?
 

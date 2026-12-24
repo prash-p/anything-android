@@ -34,6 +34,20 @@ object Opener {
         return start(context, chooser, R.string.no_app_opens_this)
     }
 
+    /** Share several files at once. Folders cannot be shared, and are left out. */
+    fun share(context: Context, results: List<SearchResult>): Boolean {
+        val files = results.filter { !it.isDir }
+        if (files.size <= 1) return files.firstOrNull()?.let { share(context, it) } ?: false
+        val types = files.map { mimeType(it.name) }.distinct()
+        val send = Intent(Intent.ACTION_SEND_MULTIPLE)
+            // One kind of file is said as it is; several as what they have in common.
+            .setType(types.singleOrNull() ?: types.map { it.substringBefore('/') }.distinct().singleOrNull()?.let { "$it/*" } ?: "*/*")
+            .putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(files.map { uriOf(context, it.path) }))
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        val chooser = Intent.createChooser(send, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        return start(context, chooser, R.string.no_app_opens_this)
+    }
+
     /** Show a folder in the Files app of the system. */
     fun showFolder(context: Context, folder: String): Boolean {
         val document = documentOf(folder) ?: return toast(context, R.string.cannot_show_folder)
@@ -43,9 +57,11 @@ object Opener {
         return start(context, view, R.string.cannot_show_folder)
     }
 
-    fun copyPath(context: Context, result: SearchResult) {
+    /** Put the full paths of these on the clipboard, one to a line. */
+    fun copyPaths(context: Context, results: List<SearchResult>) {
         val clipboard = context.getSystemService(ClipboardManager::class.java) ?: return
-        clipboard.setPrimaryClip(ClipData.newPlainText(result.name, result.path))
+        val label = results.singleOrNull()?.name ?: context.getString(R.string.app_name)
+        clipboard.setPrimaryClip(ClipData.newPlainText(label, results.joinToString("\n") { it.path }))
     }
 
     private fun start(context: Context, intent: Intent, failure: Int): Boolean =

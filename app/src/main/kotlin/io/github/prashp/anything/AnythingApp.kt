@@ -14,6 +14,9 @@ class AnythingApp : Application() {
     private val lock = Any()
     private var opened: Engine? = null
 
+    /** The engine is open in this process. */
+    val isOpen: Boolean get() = synchronized(lock) { opened != null }
+
     /**
      * The engine, opened on first use. Opening reads the index from the
      * disk and takes a moment: not for the main thread. Nothing of the

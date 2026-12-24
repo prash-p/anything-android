@@ -4,6 +4,6 @@ package io.github.prashp.anything
 inline fun quietly(block: () -> Unit) {
     try {
         block()
-    } catch (_: RuntimeException) {
+    } catch (_: Exception) {
     }
 }

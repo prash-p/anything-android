@@ -151,6 +151,16 @@ pub struct Page {
     pub results: Vec<ResultRow>,
 }
 
+/// "Did you mean …?": another spelling of the search that finds more.
+#[derive(Debug, Serialize)]
+pub struct SuggestionRow {
+    /// The search with the doubtful words replaced, ready to be asked.
+    pub text: String,
+    pub corrections: Vec<CorrectionRow>,
+    /// How many results that search finds.
+    pub hits: usize,
+}
+
 #[derive(Debug, Serialize)]
 pub struct StatusRow {
     pub busy: bool,
@@ -333,6 +343,35 @@ impl Session {
         }
     }
 
+    /// "Did you mean …?" for a search that found `found` results, which is
+    /// few. `None` when no other spelling finds more, and when the next
+    /// search is asked before this is worked out.
+    ///
+    /// Asked after the results are on the screen: it searches again, once
+    /// for each spelling it considers.
+    pub fn suggest(&self, request: &Request, found: usize) -> Option<SuggestionRow> {
+        let request = request.to_core();
+        // The next search makes this give up, as it does a search.
+        let cancel = self.searching.lock().unwrap().cancel.clone();
+        let suggestion = self.engine.suggest(&request, found, &cancel)?;
+        if cancel.load(Ordering::Relaxed) {
+            return None;
+        }
+        Some(SuggestionRow {
+            text: suggestion.text,
+            corrections: suggestion
+                .corrections
+                .into_iter()
+                .map(|c| CorrectionRow {
+                    typed: c.typed,
+                    used: c.used,
+                    inside: c.inside,
+                })
+                .collect(),
+            hits: suggestion.hits,
+        })
+    }
+
     /// The text of a document as the index has it, with the matches of
     /// the last search marked. `None` for an entry without text.
     pub fn preview(&self, id: u64, max_bytes: usize) -> Option<PreviewRow> {
@@ -424,6 +463,13 @@ impl Session {
     /// Go through all folders for changes now.
     pub fn rescan(&self) {
         self.engine.rescan();
+    }
+
+    /// The files at these paths were created, changed or deleted by the
+    /// app itself: their folders are looked at again right away.
+    pub fn paths_changed(&self, paths: &[String]) {
+        self.engine
+            .paths_changed(paths.iter().map(std::path::PathBuf::from).collect());
     }
 
     /// A result was opened or shared: list it higher from now on.
@@ -646,6 +692,46 @@ mod tests {
         assert_eq!(page.corrections.len(), 1);
         assert_eq!(page.corrections[0].typed, "recieve");
         assert_eq!(page.corrections[0].used, ["receive"]);
+    }
+
+    #[test]
+    fn another_spelling_is_suggested_when_it_finds_more() {
+        let mut files: Vec<(String, String)> = (0..12)
+            .map(|i| (format!("letter {i}.txt"), "we will receive the parcel".to_string()))
+            .collect();
+        // Somebody else's misspelling: the word exists, once.
+        files.push(("typo.txt".into(), "did you recieve it".into()));
+        let files: Vec<(&str, &str)> = files.iter().map(|(n, t)| (n.as_str(), t.as_str())).collect();
+        let (_dir, session) = indexed(&files);
+
+        let asked = request("recieve");
+        let page = session.search(&asked, 0, 50).unwrap().unwrap();
+        assert_eq!(page.total, 1, "the word is found as it was typed");
+        assert!(page.corrections.is_empty());
+
+        let suggestion = session.suggest(&asked, page.total).expect("a suggestion");
+        assert_eq!(suggestion.text, "receive");
+        assert_eq!(suggestion.hits, 12);
+        assert_eq!(suggestion.corrections[0].typed, "recieve");
+
+        // A search that finds plenty is left alone.
+        let plenty = request("receive");
+        let page = session.search(&plenty, 0, 50).unwrap().unwrap();
+        assert!(session.suggest(&plenty, page.total).is_none());
+    }
+
+    #[test]
+    fn a_file_the_app_deleted_is_gone_from_the_results_at_once() {
+        let (dir, session) = indexed(&[("gone.txt", "soon deleted"), ("stays.txt", "not deleted")]);
+        let path = dir.path().join("docs").join("gone.txt");
+        fs::remove_file(&path).unwrap();
+        session.paths_changed(&[path.to_str().unwrap().to_string()]);
+        // The folder is listed again in the background.
+        let gone = (0..100).any(|_| {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            session.search(&request("deleted"), 0, 50).unwrap().unwrap().total == 1
+        });
+        assert!(gone, "the deleted file is no longer found");
     }
 
     #[test]

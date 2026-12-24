@@ -4,6 +4,16 @@ import androidx.compose.runtime.Composable
 import com.github.takahirom.roborazzi.captureRoboImage
 import io.github.prashp.anything.engine.Correction
 import io.github.prashp.anything.engine.EngineStatus
+import io.github.prashp.anything.engine.IndexSettings
+import io.github.prashp.anything.engine.SearchMode
+import io.github.prashp.anything.engine.Suggestion
+import io.github.prashp.anything.ui.FolderActions
+import io.github.prashp.anything.ui.FolderPicker
+import io.github.prashp.anything.ui.FoldersScreen
+import io.github.prashp.anything.ui.HelpScreen
+import io.github.prashp.anything.ui.OptionsActions
+import io.github.prashp.anything.ui.OptionsContent
+import io.github.prashp.anything.ui.PickerFolder
 import io.github.prashp.anything.engine.Excerpt
 import io.github.prashp.anything.engine.Preview
 import io.github.prashp.anything.engine.SearchRequest
@@ -122,6 +132,90 @@ class ScreensTest {
             SearchActions(),
         )
     }
+
+    @Test
+    fun selectedResults() = capture("search-selected") {
+        SearchScreen(searched.copy(selected = listOf(rows[0], rows[2], rows[4]).associateBy { it.id }), SearchActions())
+    }
+
+    @Test
+    fun aSavedSearchMeantAnotherWay() = capture("search-saved") {
+        val kept = KeptSearch("invoice", mode = SearchMode.NAMES, matchCase = true)
+        SearchScreen(
+            searched.copy(mode = SearchMode.NAMES, matchCase = true, saved = listOf(kept)),
+            SearchActions(),
+        )
+    }
+
+    @Test
+    fun searchesToComeBackToUnderAnEmptyBox() = capture("search-recall") {
+        SearchScreen(
+            searched.copy(
+                query = "",
+                results = searched.results!!.copy(request = SearchRequest(), total = 48_211, rows = rows.drop(3)),
+                saved = listOf(
+                    KeptSearch("invoice", kind = Kind.DOCUMENTS),
+                    KeptSearch("modified:7d size:>10mb", mode = SearchMode.NAMES),
+                ),
+                recent = listOf(KeptSearch("landlord"), KeptSearch("IMG_2026*", regex = false, kind = Kind.IMAGES), KeptSearch("budget 2026")),
+            ),
+            SearchActions(),
+        )
+    }
+
+    @Test
+    fun anotherSpellingIsOffered() = capture("search-suggestion") {
+        SearchScreen(
+            searched.copy(
+                query = "recieve",
+                results = searched.results!!.copy(request = SearchRequest(text = "recieve"), total = 1, rows = rows.take(1)),
+                suggestion = Suggestion("receive", listOf(Correction("recieve", listOf("receive"))), hits = 212),
+            ),
+            SearchActions(),
+        )
+    }
+
+    @Test
+    fun theSearchOptions() = capture("options") {
+        androidx.compose.material3.Surface {
+            OptionsContent(searched.copy(mode = SearchMode.CONTENTS, wholeWord = true, order = Order.NEWEST), OptionsActions())
+        }
+    }
+
+    @Test
+    fun theFolders() = capture("folders") {
+        FoldersScreen(
+            searched.copy(
+                settings = IndexSettings(
+                    roots = listOf(storage, "/storage/1A2B-3C4D"),
+                    namesOnly = listOf("/storage/1A2B-3C4D"),
+                    excludedFolders = listOf("$storage/Android/data", "$storage/Android/obb"),
+                    excludePatterns = listOf("node_modules", "*.tmp", ".thumbnails"),
+                ),
+            ),
+            FolderActions(),
+        )
+    }
+
+    @Test
+    fun choosingAFolder() = capture("folder-picker") {
+        val inside = listOf("Alarms", "DCIM", "Documents", "Download", "Movies", "Music", "Pictures", "Recordings")
+        FolderPicker(
+            title = "Leave a folder out",
+            list = { at ->
+                when (at) {
+                    null -> listOf(PickerFolder(storage, "Internal storage"))
+                    storage -> inside.map { PickerFolder("$storage/$it", it) }
+                    else -> emptyList()
+                }
+            },
+            onChoose = {},
+            onCancel = {},
+        )
+    }
+
+    @Test
+    fun howToSearch() = capture("help") { HelpScreen(onBack = {}, onExample = {}) }
 
     @Test
     fun askingForAccess() = capture("access") { AccessScreen(inSettings = true, onAllow = {}) }

@@ -10,6 +10,7 @@ import android.os.Environment
 import android.os.storage.StorageManager
 import android.provider.Settings
 import androidx.annotation.RequiresApi
+import io.github.prashp.anything.ui.PickerFolder
 import java.io.File
 
 /** The files of the device: whether they may be read, and where they are. */
@@ -18,12 +19,17 @@ object Storage {
     val askedInSettings: Boolean
         get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
 
+    /**
+     * What is asked for on Android 8 to 10: to write, which there includes
+     * to read, so that a file that was found can be deleted as well.
+     */
+    const val LEGACY_PERMISSION = Manifest.permission.WRITE_EXTERNAL_STORAGE
+
     fun hasAccess(context: Context): Boolean =
         if (askedInSettings) {
             Environment.isExternalStorageManager()
         } else {
-            context.checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE) ==
-                PackageManager.PERMISSION_GRANTED
+            context.checkSelfPermission(LEGACY_PERMISSION) == PackageManager.PERMISSION_GRANTED
         }
 
     /** The page of the settings where access to all files is given to this app. */
@@ -60,6 +66,22 @@ object Storage {
             }
         }
         return found.filter { it.isDirectory }
+    }
+
+    /**
+     * The folders in [folder], by name; with null, the places to start
+     * from. For choosing a folder to index (see `FolderPicker`).
+     */
+    fun folders(context: Context, folder: String?, hidden: Boolean): List<PickerFolder> {
+        if (folder == null) return volumes(context).map { PickerFolder(it.path, displayPath(it.path)) }
+        val inside = try {
+            File(folder).listFiles { file -> file.isDirectory && (hidden || !file.name.startsWith(".")) }
+        } catch (_: SecurityException) {
+            null
+        }
+        return inside.orEmpty()
+            .map { PickerFolder(it.path, it.name) }
+            .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name })
     }
 
     /** A path as a person would say it: "Internal storage/Download" for /storage/emulated/0/Download. */

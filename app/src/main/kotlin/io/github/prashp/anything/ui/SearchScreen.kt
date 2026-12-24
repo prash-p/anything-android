@@ -4,6 +4,7 @@ package io.github.prashp.anything.ui
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
@@ -25,16 +26,16 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.rememberTextFieldState
-import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -47,6 +48,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -62,33 +64,60 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.prashp.anything.KeptSearch
 import io.github.prashp.anything.Kind
 import io.github.prashp.anything.Order
 import io.github.prashp.anything.R
 import io.github.prashp.anything.Results
 import io.github.prashp.anything.SearchUiState
 import io.github.prashp.anything.Storage
+import io.github.prashp.anything.engine.SearchMode
 import io.github.prashp.anything.engine.SearchResult
+import io.github.prashp.anything.engine.Suggestion
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
 
 /** What the search screen asks to be done. */
 class SearchActions(
     val onQuery: (String) -> Unit = {},
+    /** Search for this as if it had been typed. */
+    val onPutQuery: (String) -> Unit = {},
     val onKind: (Kind) -> Unit = {},
-    val onOrder: (Order) -> Unit = {},
     val onLoadMore: () -> Unit = {},
     val onOpen: (SearchResult) -> Unit = {},
-    val onChoose: (SearchResult) -> Unit = {},
+    // Searches to come back to
+    val onToggleSaved: () -> Unit = {},
+    val onComeBackTo: (KeptSearch) -> Unit = {},
+    val onUnsave: (KeptSearch) -> Unit = {},
+    val onForget: (KeptSearch) -> Unit = {},
+    val onForgetRecent: () -> Unit = {},
+    // Selected results
+    val onToggleSelected: (SearchResult) -> Unit = {},
+    val onClearSelection: () -> Unit = {},
+    val onSelectAll: () -> Unit = {},
+    val onShareSelected: () -> Unit = {},
+    val onDeleteSelected: () -> Unit = {},
+    val onCopyPaths: () -> Unit = {},
+    val onShowFolder: (SearchResult) -> Unit = {},
+    val onShowText: (SearchResult) -> Unit = {},
+    // The menu
+    val onShowOptions: () -> Unit = {},
+    val onShowFolders: () -> Unit = {},
     val onShowIndex: () -> Unit = {},
+    val onShowHelp: () -> Unit = {},
     val onRescan: () -> Unit = {},
 )
+
+/** How many recent searches are listed under an empty search box. */
+private const val RECENT_SHOWN = 6
 
 /** The search box, the kinds of file to choose from, and the results. */
 @Composable
@@ -100,7 +129,7 @@ fun SearchScreen(state: SearchUiState, actions: SearchActions) {
                     .background(MaterialTheme.colorScheme.background)
                     .windowInsetsPadding(WindowInsets.statusBars),
             ) {
-                SearchBox(state, actions)
+                if (state.selected.isEmpty()) SearchBox(state, actions) else SelectionBar(state, actions)
                 Kinds(state.kind, actions.onKind)
                 Summary(state)
                 if (state.status.busy) {
@@ -112,10 +141,14 @@ fun SearchScreen(state: SearchUiState, actions: SearchActions) {
         },
     ) { padding ->
         val results = state.results
+        // Under an empty search box: the searches to come back to.
+        val comesBack = state.query.isBlank() && state.selected.isEmpty() &&
+            (state.saved.isNotEmpty() || state.recent.isNotEmpty())
         when {
             results == null -> Unit
-            results.rows.isEmpty() -> Nothing(state, Modifier.padding(padding).imePadding())
-            else -> ResultList(results, actions, padding)
+            results.rows.isEmpty() && !comesBack && state.suggestion == null ->
+                Nothing(state, Modifier.padding(padding).imePadding())
+            else -> ResultList(state, results, comesBack, actions, padding)
         }
     }
 }
@@ -128,6 +161,10 @@ private fun SearchBox(state: SearchUiState, actions: SearchActions) {
     val field = rememberTextFieldState(state.query)
     LaunchedEffect(field) {
         snapshotFlow { field.text.toString() }.collect { actions.onQuery(it) }
+    }
+    // A search that was not typed (a suggestion, a recent one) is put into the box.
+    LaunchedEffect(state.queryVersion) {
+        if (field.text.toString() != state.query) field.setTextAndPlaceCursorAtEnd(state.query)
     }
     Surface(
         modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 4.dp),
@@ -158,6 +195,15 @@ private fun SearchBox(state: SearchUiState, actions: SearchActions) {
                     onKeyboardAction = { keyboard?.hide() },
                 )
             }
+            if (field.text.isNotBlank()) {
+                IconButton(onClick = actions.onToggleSaved) {
+                    Icon(
+                        imageVector = if (state.isSaved) Icons.Star else Icons.StarOutline,
+                        contentDescription = stringResource(if (state.isSaved) R.string.unsave_search else R.string.save_search),
+                        tint = if (state.isSaved) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
             if (field.text.isNotEmpty()) {
                 IconButton(onClick = { field.clearText() }) {
                     Icon(Icons.Clear, contentDescription = stringResource(R.string.clear))
@@ -168,43 +214,82 @@ private fun SearchBox(state: SearchUiState, actions: SearchActions) {
                     Icon(Icons.More, contentDescription = stringResource(R.string.more))
                 }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                    Text(
-                        text = stringResource(R.string.order_title),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                    )
-                    for (order in Order.entries) {
+                    for ((label, action) in listOf(
+                        R.string.menu_options to actions.onShowOptions,
+                        R.string.menu_folders to actions.onShowFolders,
+                        R.string.menu_index to actions.onShowIndex,
+                        R.string.menu_help to actions.onShowHelp,
+                        R.string.menu_rescan to actions.onRescan,
+                    )) {
                         DropdownMenuItem(
-                            text = { Text(stringResource(order.label)) },
+                            text = { Text(stringResource(label)) },
                             onClick = {
                                 menu = false
-                                actions.onOrder(order)
-                            },
-                            leadingIcon = {
-                                if (order == state.order) {
-                                    Icon(Icons.Check, contentDescription = null)
-                                } else {
-                                    Spacer(Modifier.size(24.dp))
-                                }
+                                action()
                             },
                         )
                     }
-                    HorizontalDivider()
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.menu_index)) },
-                        onClick = {
-                            menu = false
-                            actions.onShowIndex()
-                        },
-                    )
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.menu_rescan)) },
-                        onClick = {
-                            menu = false
-                            actions.onRescan()
-                        },
-                    )
+                }
+            }
+            Spacer(Modifier.width(4.dp))
+        }
+    }
+}
+
+/** In place of the search box while results are selected: how many, and what to do with them. */
+@Composable
+private fun SelectionBar(state: SearchUiState, actions: SearchActions) {
+    var menu by remember { mutableStateOf(false) }
+    val only = state.selected.values.singleOrNull()
+    Surface(
+        modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 4.dp),
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+    ) {
+        Row(modifier = Modifier.heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically) {
+            Spacer(Modifier.width(4.dp))
+            IconButton(onClick = actions.onClearSelection) {
+                Icon(Icons.Clear, contentDescription = stringResource(R.string.selection_end))
+            }
+            Text(
+                text = pluralStringResource(R.plurals.selected, state.selected.size, state.selected.size),
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.weight(1f),
+                maxLines = 1,
+            )
+            if (state.selected.values.any { !it.isDir }) {
+                IconButton(onClick = actions.onShareSelected) {
+                    Icon(Icons.Share, contentDescription = stringResource(R.string.action_share))
+                }
+                IconButton(onClick = actions.onDeleteSelected) {
+                    Icon(Icons.Delete, contentDescription = stringResource(R.string.action_delete))
+                }
+            }
+            Box {
+                IconButton(onClick = { menu = true }) {
+                    Icon(Icons.More, contentDescription = stringResource(R.string.more))
+                }
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    val items = buildList {
+                        if (only != null) {
+                            add(R.string.action_show_folder to { actions.onShowFolder(only) })
+                            if (!only.isDir) add(R.string.action_show_text to { actions.onShowText(only) })
+                        }
+                        add(
+                            (if (only != null) R.string.action_copy_path else R.string.action_copy_paths) to actions.onCopyPaths,
+                        )
+                        add(R.string.action_select_all to actions.onSelectAll)
+                    }
+                    for ((label, action) in items) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(label)) },
+                            onClick = {
+                                menu = false
+                                action()
+                            },
+                        )
+                    }
                 }
             }
             Spacer(Modifier.width(4.dp))
@@ -227,6 +312,19 @@ private fun Kinds(chosen: Kind, onKind: (Kind) -> Unit) {
         }
     }
 }
+
+/** How a search is meant where that is not the usual way: "names only · match case". */
+@Composable
+private fun manner(state: SearchUiState): String = buildList {
+    when (state.mode) {
+        SearchMode.NAMES -> add(stringResource(R.string.manner_names))
+        SearchMode.CONTENTS -> add(stringResource(R.string.manner_contents))
+        SearchMode.ALL -> Unit
+    }
+    if (state.matchCase) add(stringResource(R.string.manner_case))
+    if (state.wholeWord) add(stringResource(R.string.manner_words))
+    if (state.regex) add(stringResource(R.string.manner_regex))
+}.joinToString(" · ")
 
 /** One line that says what the list below is, or what the engine is doing. */
 @Composable
@@ -252,12 +350,12 @@ private fun Summary(state: SearchUiState) {
         status.scanning != null -> stringResource(R.string.status_scanning, Format.count(status.scannedEntries))
         status.busy && status.contentPending > 0 ->
             stringResource(R.string.status_reading, Format.count(status.contentPending))
-        results != null && results.request.filter.isEmpty() -> stringResource(R.string.summary_recent)
         results != null -> stringResource(R.string.summary_all, Format.count(results.total))
         else -> ""
     }
+    val manner = manner(state)
     Text(
-        text = text,
+        text = if (manner.isEmpty() || text.isEmpty()) text + manner else "$text · $manner",
         style = MaterialTheme.typography.labelMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         maxLines = 2,
@@ -267,39 +365,165 @@ private fun Summary(state: SearchUiState) {
 }
 
 @Composable
-private fun ResultList(results: Results, actions: SearchActions, padding: PaddingValues) {
+private fun ResultList(
+    state: SearchUiState,
+    results: Results,
+    comesBack: Boolean,
+    actions: SearchActions,
+    padding: PaddingValues,
+) {
     val list = rememberLazyListState()
     // Another search begins at its beginning.
     LaunchedEffect(results.request) { list.scrollToItem(0) }
     // Near the end of what is there, the results that follow are fetched.
     LaunchedEffect(list, results.rows.size, results.total) {
-        snapshotFlow { (list.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) >= results.rows.size - 15 }
+        snapshotFlow {
+            val last = list.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+            last >= list.layoutInfo.totalItemsCount - 15
+        }
             .distinctUntilChanged()
             .filter { it && !results.complete }
             .collect { actions.onLoadMore() }
     }
     val dark = isSystemInDarkTheme()
+    val choosing = state.selected.isNotEmpty()
     LazyColumn(
         state = list,
         modifier = Modifier.fillMaxSize().imePadding(),
         contentPadding = padding,
     ) {
-        itemsIndexed(results.rows, key = { _, row -> row.id }) { _, row ->
-            ResultRow(row, dark, onOpen = { actions.onOpen(row) }, onChoose = { actions.onChoose(row) })
+        if (comesBack) {
+            if (state.saved.isNotEmpty()) {
+                item(key = "saved") { Heading(stringResource(R.string.saved_searches)) }
+                items(state.saved, key = { "saved:$it" }) { search ->
+                    KeptRow(search, saved = true, onClick = { actions.onComeBackTo(search) }, onEnd = { actions.onUnsave(search) })
+                }
+            }
+            if (state.recent.isNotEmpty()) {
+                item(key = "recent") {
+                    Heading(
+                        stringResource(R.string.recent_searches),
+                        action = stringResource(R.string.recent_clear),
+                        onAction = actions.onForgetRecent,
+                    )
+                }
+                items(state.recent.take(RECENT_SHOWN), key = { "recent:$it" }) { search ->
+                    KeptRow(search, saved = false, onClick = { actions.onComeBackTo(search) }, onEnd = { actions.onForget(search) })
+                }
+            }
+            if (results.rows.isNotEmpty()) {
+                item(key = "files") { Heading(stringResource(R.string.summary_recent)) }
+            }
+        }
+        state.suggestion?.let { suggestion ->
+            item(key = "suggestion") { SuggestionRow(suggestion, onClick = { actions.onPutQuery(suggestion.text) }) }
+        }
+        items(results.rows, key = { it.id }) { row ->
+            ResultRow(
+                row = row,
+                dark = dark,
+                selected = row.id in state.selected,
+                onClick = { if (choosing) actions.onToggleSelected(row) else actions.onOpen(row) },
+                onLongClick = { actions.onToggleSelected(row) },
+            )
         }
     }
 }
 
 @Composable
-private fun ResultRow(row: SearchResult, dark: Boolean, onOpen: () -> Unit, onChoose: () -> Unit) {
+private fun Heading(text: String, action: String? = null, onAction: () -> Unit = {}) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp).heightIn(min = 40.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.weight(1f),
+        )
+        if (action != null) TextButton(onClick = onAction) { Text(action) }
+    }
+}
+
+/** A search to come back to: its text, how it was meant, and the button that lets go of it. */
+@Composable
+private fun KeptRow(search: KeptSearch, saved: Boolean, onClick: () -> Unit, onEnd: () -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(start = 20.dp, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            imageVector = if (saved) Icons.Star else Icons.History,
+            contentDescription = null,
+            tint = if (saved) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(20.dp),
+        )
+        Spacer(Modifier.width(16.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(text = search.text, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val manner = buildList {
+                if (search.kind != Kind.ALL) add(stringResource(search.kind.label))
+                when (search.mode) {
+                    SearchMode.NAMES -> add(stringResource(R.string.manner_names))
+                    SearchMode.CONTENTS -> add(stringResource(R.string.manner_contents))
+                    SearchMode.ALL -> Unit
+                }
+                if (search.matchCase) add(stringResource(R.string.manner_case))
+                if (search.wholeWord) add(stringResource(R.string.manner_words))
+                if (search.regex) add(stringResource(R.string.manner_regex))
+            }.joinToString(" · ")
+            if (manner.isNotEmpty()) {
+                Text(
+                    text = manner,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        IconButton(onClick = onEnd) {
+            Icon(
+                imageVector = Icons.Clear,
+                contentDescription = stringResource(if (saved) R.string.unsave_search else R.string.forget_search),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(18.dp),
+            )
+        }
+    }
+}
+
+/** "Did you mean …?" above results that are few. */
+@Composable
+private fun SuggestionRow(suggestion: Suggestion, onClick: () -> Unit) {
+    val asked = stringResource(R.string.did_you_mean)
+    Text(
+        text = buildAnnotatedString {
+            append(asked)
+            append(' ')
+            withStyle(SpanStyle(color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)) {
+                append(suggestion.text)
+            }
+            append("?  ·  ")
+            append(pluralStringResource(R.plurals.results, suggestion.hits, Format.count(suggestion.hits)))
+        },
+        style = MaterialTheme.typography.bodyMedium,
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 12.dp),
+    )
+}
+
+@Composable
+private fun ResultRow(row: SearchResult, dark: Boolean, selected: Boolean, onClick: () -> Unit, onLongClick: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .combinedClickable(onClick = onOpen, onLongClick = onChoose)
+            .background(if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.background)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
             .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.Top,
     ) {
-        Tile(row, dark)
+        if (selected) Chosen() else Tile(row, dark)
         Spacer(Modifier.width(14.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
@@ -372,6 +596,17 @@ private fun Tile(row: SearchResult, dark: Boolean) {
     }
 }
 
+/** In place of the tile of a result that is selected. */
+@Composable
+private fun Chosen() {
+    Box(
+        modifier = Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.primary),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(Icons.Check, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(24.dp))
+    }
+}
+
 /** What is said in place of an empty list. */
 @Composable
 private fun Nothing(state: SearchUiState, modifier: Modifier) {
@@ -390,6 +625,7 @@ private fun Nothing(state: SearchUiState, modifier: Modifier) {
             !searched && state.status.busy -> R.string.nothing_indexed_busy
             !searched -> null
             state.status.busy -> R.string.nothing_found_busy
+            state.hasOptions -> R.string.nothing_found_options
             else -> R.string.nothing_found_hint
         }
         if (hint != null) {
