@@ -90,6 +90,10 @@
     <string name="selection_end">End the selection</string>
     <string name="action_delete">Delete</string>
     <string name="action_copy_paths">Copy paths</string>
+    <string name="action_rename">Rename</string>
+    <string name="rename_invalid">That is not a name a file can have</string>
+    <string name="rename_exists">There is a “%1$s” in this folder already</string>
+    <string name="rename_failed">“%1$s” could not be renamed</string>
     <string name="action_select_all">Select all</string>
     <plurals name="paths_copied">
         <item quantity="one">Path copied</item>
@@ -117,6 +121,9 @@
     <string name="no_app_opens_this">No app on this device opens this file</string>
     <string name="cannot_show_folder">This folder cannot be shown in the Files app</string>
     <string name="no_text">The index has no text of this file.</string>
+    <string name="match_of">%1$d of %2$d</string>
+    <string name="match_previous">The match before</string>
+    <string name="match_next">The next match</string>
     <string name="text_truncated">The text goes on; this is its beginning.</string>
 
     <!-- The index -->

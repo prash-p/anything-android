@@ -38,8 +38,10 @@ Rust) behind an interface written for a phone (Kotlin, Jetpack Compose).
   you opened before come first.
 - **Open, share, show in folder, copy the path** — and read the text of a
   file as the index has it, with the words of the search marked.
+- **Step through the matches** in the text of a file, as F3 does on the
+  desktop.
 - **Several results at once.** Touch and hold to select; share, delete or
-  copy the paths of all that are selected.
+  copy the paths of all that are selected, rename the one.
 - **You say what is indexed.** Add folders and take them away, leave folders
   or names (`*.tmp`) out, have a folder found by name only, include hidden
   files.
@@ -77,7 +79,7 @@ What is missing, roughly in the order it should come:
 4. **What the desktop program has and the app has not:** pages of a
    document shown as pictures, a bin to delete into (Android has none for
    every kind of file, so the app deletes for good, after asking),
-   renaming, filters of one's own, and searching cloud folders that are not
+   filters of one's own, and searching cloud folders that are not
    on the device.
 5. **A release**: signing, a release build in CI, and the declaration that
    Google Play wants for access to all files.

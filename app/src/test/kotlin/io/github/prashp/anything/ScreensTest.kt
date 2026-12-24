@@ -23,6 +23,7 @@ import io.github.prashp.anything.ui.AnythingTheme
 import io.github.prashp.anything.ui.SearchActions
 import io.github.prashp.anything.ui.SearchScreen
 import io.github.prashp.anything.ui.TextScreen
+import io.github.prashp.anything.ui.matchPlaces
 import io.github.prashp.anything.ui.textBlocks
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -215,6 +216,11 @@ class ScreensTest {
     }
 
     @Test
+    fun renamingAFile() = capture("rename") {
+        io.github.prashp.anything.ui.RenameDialog(name = "Invoice 2026-114.pdf", onRename = {}, onDismiss = {})
+    }
+
+    @Test
     fun howToSearch() = capture("help") { HelpScreen(onBack = {}, onExample = {}) }
 
     @Test
@@ -237,5 +243,9 @@ class ScreensTest {
         assertEquals(listOf("one two", "three four", "five"), blocks.map { it.text })
         assertEquals(text, blocks.joinToString("\n") { it.text })
         assertEquals(listOf(listOf(listOf(4, 7)), listOf(listOf(6, 10)), listOf(listOf(0, 4))), blocks.map { it.highlights })
+        // Stepping goes to where each match begins; the one across the cut is one.
+        assertEquals(listOf(0 to 4, 1 to 6), matchPlaces(blocks, listOf(listOf(4, 7), listOf(14, 23))))
+        assertEquals(listOf(2 to 0), matchPlaces(blocks, listOf(listOf(19, 23))))
+        assertEquals(emptyList<Pair<Int, Int>>(), matchPlaces(emptyList(), emptyList()))
     }
 }

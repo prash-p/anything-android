@@ -108,6 +108,7 @@ class SearchActions(
     val onCopyPaths: () -> Unit = {},
     val onShowFolder: (SearchResult) -> Unit = {},
     val onShowText: (SearchResult) -> Unit = {},
+    val onRename: (SearchResult) -> Unit = {},
     // The menu
     val onShowOptions: () -> Unit = {},
     val onShowFolders: () -> Unit = {},
@@ -275,6 +276,7 @@ private fun SelectionBar(state: SearchUiState, actions: SearchActions) {
                         if (only != null) {
                             add(R.string.action_show_folder to { actions.onShowFolder(only) })
                             if (!only.isDir) add(R.string.action_show_text to { actions.onShowText(only) })
+                            add(R.string.action_rename to { actions.onRename(only) })
                         }
                         add(
                             (if (only != null) R.string.action_copy_path else R.string.action_copy_paths) to actions.onCopyPaths,

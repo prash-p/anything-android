@@ -455,6 +455,28 @@ class SearchViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    /** Give a file or a folder another name. */
+    fun rename(result: SearchResult, name: String) {
+        val engine = engine ?: return
+        clearSelection()
+        viewModelScope.launch {
+            val from = File(result.path)
+            val outcome = withContext(Dispatchers.IO) {
+                Rename.rename(from, name).also {
+                    if (it == Rename.Outcome.DONE) {
+                        quietly { engine.pathsChanged(listOf(from.path, Rename.target(from, name).path)) }
+                    }
+                }
+            }
+            when (outcome) {
+                Rename.Outcome.DONE, Rename.Outcome.UNCHANGED -> Unit
+                Rename.Outcome.INVALID -> _messages.tryEmit(app.getString(R.string.rename_invalid))
+                Rename.Outcome.EXISTS -> _messages.tryEmit(app.getString(R.string.rename_exists, name.trim()))
+                Rename.Outcome.FAILED -> _messages.tryEmit(app.getString(R.string.rename_failed, result.name))
+            }
+        }
+    }
+
     /** Show the text of a result as the index has it. */
     fun showText(result: SearchResult) {
         val engine = engine ?: return

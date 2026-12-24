@@ -20,6 +20,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.res.pluralStringResource
@@ -40,6 +41,7 @@ import io.github.prashp.anything.ui.HelpScreen
 import io.github.prashp.anything.ui.IndexSheet
 import io.github.prashp.anything.ui.OptionsActions
 import io.github.prashp.anything.ui.OptionsSheet
+import io.github.prashp.anything.ui.RenameDialog
 import io.github.prashp.anything.ui.SearchActions
 import io.github.prashp.anything.ui.SearchScreen
 import io.github.prashp.anything.ui.TextScreen
@@ -89,6 +91,7 @@ class MainActivity : ComponentActivity() {
         var showsIndex by rememberSaveable { mutableStateOf(false) }
         var showsOptions by rememberSaveable { mutableStateOf(false) }
         var confirmsDelete by rememberSaveable { mutableStateOf(false) }
+        var renamed by remember { mutableStateOf<SearchResult?>(null) }
         val previewOf = state.previewOf
         val selected = state.selected.values.toList()
 
@@ -165,6 +168,7 @@ class MainActivity : ComponentActivity() {
                             model.clearSelection()
                         },
                         onShowText = model::showText,
+                        onRename = { renamed = it },
                         onShowOptions = { showsOptions = true },
                         onShowFolders = { page = Page.FOLDERS },
                         onShowIndex = { showsIndex = true },
@@ -198,6 +202,16 @@ class MainActivity : ComponentActivity() {
                     page = Page.FOLDERS
                 },
                 onRescan = model::rescan,
+            )
+        }
+        renamed?.let { result ->
+            RenameDialog(
+                name = result.name,
+                onRename = {
+                    renamed = null
+                    model.rename(result, it)
+                },
+                onDismiss = { renamed = null },
             )
         }
         if (confirmsDelete) {

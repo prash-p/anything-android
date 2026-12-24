@@ -14,7 +14,22 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
@@ -110,6 +125,37 @@ fun Toggle(label: Int, hint: Int?, checked: Boolean, onChange: (Boolean) -> Unit
         }
         Switch(checked = checked, onCheckedChange = onChange)
     }
+}
+
+/** Asks for the new name of a file or a folder. */
+@Composable
+fun RenameDialog(name: String, onRename: (String) -> Unit, onDismiss: () -> Unit) {
+    // The name without its extension is selected: that is what is mostly changed.
+    val stem = name.lastIndexOf('.').takeIf { it > 0 } ?: name.length
+    var value by remember { mutableStateOf(TextFieldValue(name, TextRange(0, stem))) }
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { focus.requestFocus() }
+    val changed = value.text.trim().let { it.isNotEmpty() && it != name }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.action_rename)) },
+        text = {
+            OutlinedTextField(
+                value = value,
+                onValueChange = { value = it },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth().focusRequester(focus),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done, autoCorrectEnabled = false),
+                keyboardActions = KeyboardActions(onDone = { if (changed) onRename(value.text) }),
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = { onRename(value.text) }, enabled = changed) {
+                Text(stringResource(R.string.action_rename))
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.picker_cancel)) } },
+    )
 }
 
 /** What is in the index. */
