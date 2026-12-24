@@ -1,0 +1,44 @@
+[package]
+name = "anything-android"
+description = "The engine of Anything for the Android app: anything-core behind JNI"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.96"
+license = "MIT"
+authors = ["prash-p"]
+repository = "https://github.com/prash-p/anything-android"
+publish = false
+
+[lib]
+name = "anything_android"
+# cdylib: what the app (and the tests on a desktop JVM) load.
+# rlib: what `cargo test` links the tests against.
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+# The engine, at the release it was written against. To work on both at
+# once, see "Working on the engine" in the README.
+anything-core = { git = "https://github.com/prash-p/anything", tag = "v0.12.0" }
+jni = "0.22"
+# "std": anything-core 0.12.0 installs a boxed logger without asking for the
+# feature that has one; the desktop programs get it from their other crates.
+log = { version = "0.4", features = ["std"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[target.'cfg(target_os = "android")'.dependencies]
+android_logger = "0.15"
+
+[dev-dependencies]
+tempfile = "3"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 4
+panic = "unwind"
+strip = true
+
+# Parsers and the search engine are unusably slow unoptimised.
+[profile.dev.package."*"]
+opt-level = 2

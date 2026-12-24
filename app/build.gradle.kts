@@ -1,0 +1,183 @@
+import org.gradle.process.ExecOperations
+import javax.inject.Inject
+
+plugins {
+    alias(libs.plugins.android.application)
+    alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.kotlin.serialization)
+}
+
+/** The Android ABIs the engine is built for: `-Panything.abis=arm64-v8a` builds one. */
+val engineAbis: List<String> = (providers.gradleProperty("anything.abis").orNull ?: "arm64-v8a,x86_64")
+    .split(',').map { it.trim() }.filter { it.isNotEmpty() }
+
+android {
+    namespace = "io.github.prashp.anything"
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 2
+        }
+    }
+    ndkVersion = "29.0.14206865"
+
+    defaultConfig {
+        applicationId = "io.github.prashp.anything"
+        // 26 (Android 8): what the launcher icon and the storage code count on.
+        minSdk = 26
+        targetSdk = 36
+        versionCode = 1
+        versionName = "0.1.0"
+        ndk {
+            abiFilters += engineAbis
+        }
+    }
+
+    buildTypes {
+        release {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
+
+    testOptions {
+        unitTests.isReturnDefaultValues = true
+        unitTests.isIncludeAndroidResources = true
+    }
+}
+
+dependencies {
+    implementation(libs.androidx.core.ktx)
+    implementation(libs.androidx.activity.compose)
+    implementation(libs.androidx.lifecycle.viewmodel.compose)
+    implementation(libs.androidx.lifecycle.runtime.compose)
+    implementation(platform(libs.androidx.compose.bom))
+    implementation(libs.androidx.compose.ui)
+    implementation(libs.androidx.compose.ui.tooling.preview)
+    implementation(libs.androidx.compose.material3)
+    implementation(libs.kotlinx.serialization.json)
+    debugImplementation(libs.androidx.compose.ui.tooling)
+
+    debugImplementation(libs.androidx.compose.ui.test.manifest)
+
+    testImplementation(libs.junit)
+    // The screens, drawn on the computer that runs the tests (ScreensTest).
+    testImplementation(platform(libs.androidx.compose.bom))
+    testImplementation(libs.androidx.compose.ui.test.junit4)
+    testImplementation(libs.androidx.test.ext.junit)
+    testImplementation(libs.robolectric)
+    testImplementation(libs.roborazzi)
+    testImplementation(libs.roborazzi.compose)
+}
+
+// ---------------------------------------------------------------------------
+// The engine: the Rust crate in ../native, built with cargo
+// ---------------------------------------------------------------------------
+
+val nativeDir = rootProject.layout.projectDirectory.dir("native")
+val nativeSources = fileTree(nativeDir) {
+    include("src/**", "Cargo.toml", "Cargo.lock")
+}
+
+/** Builds `libanything_android.so` for Android with cargo-ndk, one folder per ABI. */
+abstract class CargoNdkBuild : DefaultTask() {
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val sources: ConfigurableFileCollection
+
+    @get:Input
+    abstract val abis: ListProperty<String>
+
+    @get:Input
+    abstract val minSdk: Property<Int>
+
+    @get:Internal
+    abstract val crateDir: DirectoryProperty
+
+    @get:Internal
+    abstract val ndkDir: DirectoryProperty
+
+    @get:OutputDirectory
+    abstract val outputDir: DirectoryProperty
+
+    @get:Inject
+    abstract val exec: ExecOperations
+
+    @TaskAction
+    fun build() {
+        val out = outputDir.get().asFile
+        out.deleteRecursively()
+        exec.exec {
+            workingDir = crateDir.get().asFile
+            environment("ANDROID_NDK_HOME", ndkDir.get().asFile.absolutePath)
+            val command = mutableListOf("cargo", "ndk")
+            abis.get().forEach { command += listOf("-t", it) }
+            command += listOf("--platform", minSdk.get().toString(), "-o", out.absolutePath)
+            command += listOf("build", "--release", "--locked")
+            commandLine(command)
+        }
+        // cargo-ndk copies every shared library that was built. One of the
+        // engine's dependencies builds one of its own, which nothing loads:
+        // its code is inside ours.
+        out.walkTopDown()
+            .filter { it.isFile && it.name != "libanything_android.so" }
+            .forEach { it.delete() }
+    }
+}
+
+val cargoNdkBuild = tasks.register<CargoNdkBuild>("cargoNdkBuild") {
+    group = "build"
+    description = "Builds the engine for Android (needs cargo-ndk and the Rust targets)."
+    sources.from(nativeSources)
+    abis.set(engineAbis)
+    minSdk.set(android.defaultConfig.minSdk)
+    crateDir.set(nativeDir)
+    ndkDir.set(androidComponents.sdkComponents.ndkDirectory)
+    outputDir.set(layout.buildDirectory.dir("generated/engine/jniLibs"))
+}
+
+androidComponents {
+    onVariants { variant ->
+        variant.sources.jniLibs?.addGeneratedSourceDirectory(cargoNdkBuild, CargoNdkBuild::outputDir)
+    }
+}
+
+/**
+ * Builds the engine for the computer the build runs on, so that the unit
+ * tests call the real thing through JNI. Unoptimised but for its
+ * dependencies, like `cargo test`, whose work it shares.
+ */
+val cargoHostBuild = tasks.register<Exec>("cargoHostBuild") {
+    group = "build"
+    description = "Builds the engine for this computer, for the unit tests."
+    workingDir = nativeDir.asFile
+    commandLine("cargo", "build", "--locked")
+    inputs.files(nativeSources)
+    outputs.dir(nativeDir.dir("target/debug"))
+}
+
+tasks.withType<Test>().configureEach {
+    dependsOn(cargoHostBuild)
+    systemProperty("java.library.path", nativeDir.dir("target/debug").asFile.absolutePath)
+    // File names are UTF-8, also where the computer that runs the tests
+    // has no locale set (the JVM would write "?" for every other letter).
+    environment("LC_ALL", "C.UTF-8")
+    // ScreensTest writes the pictures of the screens, every time.
+    systemProperty("roborazzi.test.record", "true")
+    outputs.dir(layout.buildDirectory.dir("outputs/roborazzi"))
+    testLogging {
+        events("failed", "skipped")
+        showStandardStreams = false
+        exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+    }
+}

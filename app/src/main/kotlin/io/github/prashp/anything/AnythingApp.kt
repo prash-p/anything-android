@@ -1,0 +1,53 @@
+package io.github.prashp.anything
+
+import android.app.Application
+import android.content.Context
+import androidx.core.content.edit
+import io.github.prashp.anything.engine.Engine
+import java.io.File
+
+/**
+ * The app: it owns the one engine of the process, which lives as long as
+ * the process does.
+ */
+class AnythingApp : Application() {
+    private val lock = Any()
+    private var opened: Engine? = null
+
+    /**
+     * The engine, opened on first use. Opening reads the index from the
+     * disk and takes a moment: not for the main thread. Nothing of the
+     * storage can be read before the user has allowed it, so this is
+     * called only after [Storage.hasAccess] says so.
+     */
+    fun engine(): Engine = synchronized(lock) {
+        opened ?: Engine.open(File(noBackupFilesDir, "engine")).also { engine ->
+            opened = engine
+            indexStorageOnce(engine)
+        }
+    }
+
+    /**
+     * The first time, everything the user's storage holds is indexed: a
+     * phone has no folders to choose from that a person would know.
+     * Afterwards the list is the user's, an empty one included.
+     */
+    private fun indexStorageOnce(engine: Engine) {
+        val settings = getSharedPreferences("engine", Context.MODE_PRIVATE)
+        if (settings.getBoolean(FOLDERS_CHOSEN, false)) return
+        for (volume in Storage.volumes(this)) {
+            quietly { engine.addRoot(volume.path) }
+            // What other apps keep for themselves: Android lets nobody
+            // read it, so there is nothing to go through.
+            for (private in listOf("Android/data", "Android/obb")) {
+                val folder = File(volume, private)
+                if (folder.isDirectory) quietly { engine.excludeFolder(folder.path) }
+            }
+        }
+        settings.edit { putBoolean(FOLDERS_CHOSEN, true) }
+    }
+
+    private companion object {
+        const val FOLDERS_CHOSEN = "folders_chosen"
+    }
+}

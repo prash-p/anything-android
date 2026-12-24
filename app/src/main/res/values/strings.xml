@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Anything</string>
+
+    <!-- The first screen -->
+    <string name="access_title">Find any file as you type</string>
+    <string name="access_reason">Anything finds files by their names and by the text inside them. To do that it has to be allowed to read the files on this device.</string>
+    <string name="access_private">Everything stays on this device. Anything has no access to the internet.</string>
+    <string name="access_allow">Allow access to files</string>
+    <string name="access_allow_in_settings">Open settings to allow</string>
+    <string name="access_how">Switch on “Allow access to manage all files”, then come back.</string>
+    <string name="failure_title">The index cannot be opened</string>
+
+    <!-- The search screen -->
+    <string name="search_hint">Search files and their text</string>
+    <string name="clear">Clear</string>
+    <string name="more">More</string>
+    <string name="back">Back</string>
+    <string name="kind_all">All</string>
+    <string name="kind_documents">Documents</string>
+    <string name="kind_images">Images</string>
+    <string name="kind_audio">Audio</string>
+    <string name="kind_video">Video</string>
+    <string name="kind_archives">Archives</string>
+    <string name="kind_folders">Folders</string>
+    <string name="order_title">Sort by</string>
+    <string name="order_relevance">Best match</string>
+    <string name="order_newest">Newest</string>
+    <string name="order_name">Name</string>
+    <string name="order_largest">Largest</string>
+    <string name="menu_index">Index…</string>
+    <string name="menu_rescan">Look for changes now</string>
+
+    <string name="summary_recent">Newest files</string>
+    <string name="summary_all">%1$s files and folders</string>
+    <plurals name="summary_results">
+        <item quantity="one">%1$s result · %2$s</item>
+        <item quantity="other">%1$s results · %2$s</item>
+    </plurals>
+    <string name="corrected">Nothing found for “%1$s”. Showing results for “%2$s”.</string>
+    <string name="corrected_inside">No word begins with “%1$s”. Showing words that contain it.</string>
+    <string name="status_scanning">Looking through folders… %1$s found</string>
+    <string name="status_reading">Reading files… %1$s to go</string>
+    <string name="nothing_found">Nothing found</string>
+    <string name="nothing_found_hint">Check the spelling, or try fewer words.</string>
+    <string name="nothing_found_busy">Files are still being read. More may turn up.</string>
+    <string name="nothing_indexed">No files yet</string>
+    <string name="nothing_indexed_busy">Looking through your files for the first time…</string>
+
+    <!-- What can be done with a result -->
+    <string name="action_open">Open</string>
+    <string name="action_share">Share</string>
+    <string name="action_show_folder">Show in folder</string>
+    <string name="action_show_text">Show text</string>
+    <string name="action_copy_path">Copy path</string>
+    <string name="path_copied">Path copied</string>
+    <string name="no_app_opens_this">No app on this device opens this file</string>
+    <string name="cannot_show_folder">This folder cannot be shown in the Files app</string>
+    <string name="no_text">The index has no text of this file.</string>
+    <string name="text_truncated">The text goes on; this is its beginning.</string>
+
+    <!-- The index -->
+    <string name="index_title">Index</string>
+    <string name="index_entries">Files and folders</string>
+    <string name="index_text_read">Files read</string>
+    <string name="index_text_read_value">%1$s of %2$s</string>
+    <string name="index_unreadable">Without readable text</string>
+    <string name="index_size">Size of the index</string>
+    <string name="index_folders">Indexed</string>
+    <string name="index_missing">not there</string>
+    <string name="index_reads_contents">Search inside files</string>
+    <string name="index_reads_contents_hint">Off: files are found by their names only.</string>
+    <string name="index_version">Anything %1$s</string>
+</resources>

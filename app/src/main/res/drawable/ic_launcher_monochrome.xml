@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The magnifier and its bolt in one colour, for icons that take the
+     colours of the wallpaper. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group
+        android:scaleX="0.064453"
+        android:scaleY="0.064453"
+        android:translateX="16"
+        android:translateY="22.16">
+        <path
+            android:pathData="M752,614L872,734"
+            android:strokeColor="#FFFFFF"
+            android:strokeWidth="92"
+            android:strokeLineCap="round" />
+        <path
+            android:pathData="M384,453a212,212 0,1 0,424 0a212,212 0,1 0,-424 0z"
+            android:strokeColor="#FFFFFF"
+            android:strokeWidth="66" />
+        <path
+            android:pathData="M636,292L490,482H582L552,614L702,420H608Z"
+            android:fillColor="#FFFFFF"
+            android:strokeColor="#FFFFFF"
+            android:strokeWidth="20"
+            android:strokeLineJoin="round" />
+    </group>
+</vector>

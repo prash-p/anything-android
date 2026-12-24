@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Every file that can be found can be opened: the shared storage and
+     the memory cards are all under /storage. -->
+<paths>
+    <root-path name="storage" path="storage/" />
+</paths>
