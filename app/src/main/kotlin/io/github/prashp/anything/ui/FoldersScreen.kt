@@ -62,6 +62,7 @@ class FolderActions(
     val onPatterns: (List<String>) -> Unit = {},
     val onIndexHidden: (Boolean) -> Unit = {},
     val onReadsContents: (Boolean) -> Unit = {},
+    val onReadsPictures: (Boolean) -> Unit = {},
 )
 
 /** What is indexed: the folders, what is left out of them, and how files are read. */
@@ -135,6 +136,14 @@ fun FoldersScreen(state: SearchUiState, actions: FolderActions) {
                         settings.readsContents,
                         actions.onReadsContents,
                     )
+                    if (settings.readsContents) {
+                        Toggle(
+                            R.string.index_reads_pictures,
+                            R.string.index_reads_pictures_hint,
+                            settings.readsPictures,
+                            actions.onReadsPictures,
+                        )
+                    }
                     Toggle(
                         R.string.index_hidden,
                         R.string.index_hidden_hint,

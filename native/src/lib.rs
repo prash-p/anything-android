@@ -5,4 +5,5 @@
 //! same one the desktop programs use.
 
 pub mod jni;
+pub mod reader;
 pub mod session;

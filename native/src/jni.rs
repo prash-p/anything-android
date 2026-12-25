@@ -11,13 +11,18 @@
 //! so is a panic: nothing unwinds into the JVM.
 
 use std::path::Path;
+use std::sync::Arc;
+
+use anything_core::engine::Recognition;
+use anything_core::ocr::Recognizer;
 
 use jni::errors::ThrowRuntimeExAndDefault;
-use jni::objects::{JClass, JString};
+use jni::objects::{JClass, JObject, JString};
 use jni::sys::{jboolean, jint, jlong};
 use jni::{Env, EnvUnowned};
 use serde::Serialize;
 
+use crate::reader::JvmReader;
 use crate::session::{ApiError, Request, Session};
 
 /// A failure of the engine or of JNI itself.
@@ -82,17 +87,37 @@ fn start_logging() {
 #[cfg(not(target_os = "android"))]
 fn start_logging() {}
 
-/// `long open(String dataDir)`
+/// `long open(String dataDir, PageReader reader, String readerName,
+/// String readerLanguages)`: `reader` reads the text of scans and pictures
+/// (see [`crate::reader`]), or is null where nobody does; its name is for
+/// people, its languages are separated by commas.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_io_github_prashp_anything_engine_Native_open<'local>(
     mut env: EnvUnowned<'local>,
     _class: JClass<'local>,
     data_dir: JString<'local>,
+    reader: JObject<'local>,
+    reader_name: JString<'local>,
+    reader_languages: JString<'local>,
 ) -> jlong {
     env.with_env(|env| -> Result<jlong, Failure> {
         start_logging();
         let data_dir = data_dir.try_to_string(env)?;
-        let session = Session::open(Path::new(&data_dir))?;
+        let recognition = if reader.is_null() {
+            Recognition::Off
+        } else {
+            let name = reader_name.try_to_string(env)?;
+            let languages = reader_languages
+                .try_to_string(env)?
+                .split(',')
+                .map(str::trim)
+                .filter(|language| !language.is_empty())
+                .map(str::to_string)
+                .collect();
+            let reader = JvmReader::new(env.get_java_vm()?, env.new_global_ref(&reader)?);
+            Recognition::With(Recognizer::hosted(&name, languages, Arc::new(reader)))
+        };
+        let session = Session::open_with(Path::new(&data_dir), recognition)?;
         Ok(Box::into_raw(Box::new(session)) as jlong)
     })
     .resolve::<ThrowRuntimeExAndDefault>()
@@ -252,8 +277,8 @@ pub extern "system" fn Java_io_github_prashp_anything_engine_Native_setConfig<'l
         // SAFETY: see `session`.
         let session = unsafe { session(handle)? };
         let config = config.try_to_string(env)?;
-        let config = serde_json::from_str(&config)
-            .map_err(|e| failure(format!("not the settings: {e}")))?;
+        let config =
+            serde_json::from_str(&config).map_err(|e| failure(format!("not the settings: {e}")))?;
         Ok(session.set_config(config)?)
     })
     .resolve::<ThrowRuntimeExAndDefault>()

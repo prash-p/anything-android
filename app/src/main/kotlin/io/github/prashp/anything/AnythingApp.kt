@@ -24,7 +24,7 @@ class AnythingApp : Application() {
      * called only after [Storage.hasAccess] says so.
      */
     fun engine(): Engine = synchronized(lock) {
-        opened ?: Engine.open(File(noBackupFilesDir, "engine")).also { engine ->
+        opened ?: Engine.open(File(noBackupFilesDir, "engine"), MlKitReader()).also { engine ->
             opened = engine
             indexStorageOnce(engine)
         }

@@ -178,6 +178,17 @@ fun IndexSheet(state: SearchUiState, version: String, onDismiss: () -> Unit, onF
                 stringResource(R.string.index_text_read_value, Format.count(status.contentIndexed), Format.count(readable)),
             )
             if (status.contentFailed > 0) Fact(R.string.index_unreadable, Format.count(status.contentFailed))
+            if (state.settings.readsContents && state.settings.readsPictures) {
+                Fact(
+                    R.string.index_pictures,
+                    when {
+                        status.ocrReader == null -> stringResource(R.string.index_pictures_nobody)
+                        status.ocrWaiting > 0 ->
+                            stringResource(R.string.index_pictures_waiting, Format.count(status.ocrWaiting))
+                        else -> stringResource(R.string.index_pictures_read)
+                    },
+                )
+            }
             Fact(R.string.index_size, Format.size(status.indexBytes))
             Fact(
                 R.string.index_watch,

@@ -106,6 +106,7 @@ class IndexingService : Service() {
             .setCategory(NotificationCompat.CATEGORY_PROGRESS)
         val total = status.contentIndexed + status.contentFailed + status.contentPending
         if (status.scanning == null && status.contentPending > 0 && total > 0) {
+            // Pictures wait among the files that have been read: they are not counted here.
             builder.setProgress(total, total - status.contentPending, false)
         } else {
             builder.setProgress(0, 0, true)
@@ -129,10 +130,13 @@ class IndexingService : Service() {
 
         /** What the engine is doing, in a line. */
         fun progressText(context: Context, status: EngineStatus): String = when {
+            status.catchingUp -> context.getString(R.string.status_checking)
             status.scanning != null ->
                 context.getString(R.string.status_scanning, Format.count(status.scannedEntries))
             status.contentPending > 0 ->
                 context.getString(R.string.status_reading, Format.count(status.contentPending))
+            status.ocrWaiting > 0 ->
+                context.getString(R.string.status_reading_pictures, Format.count(status.ocrWaiting))
             else -> context.getString(R.string.indexing_finishing)
         }
     }

@@ -61,6 +61,8 @@ dependencies {
     implementation(libs.androidx.activity.compose)
     // Brings the index up to date while the app is closed (CatchUpWorker).
     implementation(libs.androidx.work.runtime)
+    // Reads the text in pictures and scans (MlKitReader); its model is in the app.
+    implementation(libs.mlkit.text.recognition)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(platform(libs.androidx.compose.bom))

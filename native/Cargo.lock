@@ -91,7 +91,7 @@ dependencies = [
 [[package]]
 name = "anything-core"
 version = "0.12.0"
-source = "git+https://github.com/prash-p/anything?tag=v0.12.0#994ad5a0a649e15788a9df47ed552bdf2673b0d4"
+source = "git+https://github.com/prash-p/anything?rev=c828a1944e9e7dc5fd12282f1d804de5bbde87d5#c828a1944e9e7dc5fd12282f1d804de5bbde87d5"
 dependencies = [
  "chardetng",
  "chrono",

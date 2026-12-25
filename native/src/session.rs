@@ -179,6 +179,17 @@ pub struct StatusRow {
     pub last_checked: Option<i64>,
     pub index_bytes: u64,
     pub index_error: Option<String>,
+    /// Text recognition: the settings ask for it.
+    pub ocr_enabled: bool,
+    /// Who reads, for people: "ML Kit (Latin)". `None`: nobody can.
+    pub ocr_reader: Option<String>,
+    /// Scans and pictures that have yet to be read.
+    pub ocr_waiting: usize,
+    pub ocr_reading: bool,
+    /// The name of the document being read.
+    pub ocr_current: Option<String>,
+    /// Pages recognised since the index was opened.
+    pub ocr_pages_read: u64,
     /// A number that is another one whenever a search may find something
     /// else than before.
     pub changes: u64,
@@ -215,7 +226,15 @@ pub struct Session {
 impl Session {
     /// Open the index kept in `data_dir`, making it if there is none, and
     /// start bringing it up to date.
+    /// Open the index without anybody to read scans and pictures.
     pub fn open(data_dir: &Path) -> Result<Session, ApiError> {
+        Session::open_with(data_dir, Recognition::Off)
+    }
+
+    /// Open the index. `recognition` says who reads the text of scans and
+    /// pictures: on a phone, a recogniser that the app brings along
+    /// ([`crate::reader`]).
+    pub fn open_with(data_dir: &Path, recognition: Recognition) -> Result<Session, ApiError> {
         let options = EngineOptions {
             paths: DataPaths::in_dir(data_dir),
             read_only: false,
@@ -224,7 +243,7 @@ impl Session {
             worker_exe: None,
             live: true,
             check_now: false,
-            recognition: Recognition::Off,
+            recognition,
             file_tables: FileTables::Off,
             online_files: OnlineFiles::System,
         };
@@ -419,6 +438,12 @@ impl Session {
             last_checked: status.last_checked,
             index_bytes: status.index_bytes,
             index_error: status.index_error,
+            ocr_enabled: status.ocr.enabled,
+            ocr_reader: status.ocr.reader,
+            ocr_waiting: status.ocr.waiting,
+            ocr_reading: status.ocr.reading,
+            ocr_current: status.ocr.current.map(|(name, _, _)| name),
+            ocr_pages_read: status.ocr.pages_read,
             changes: self.engine.change_count(),
         }
     }
@@ -603,7 +628,10 @@ mod tests {
         assert_eq!(to_utf16(text, &[(0, 2)]), [[0, 1]]);
         assert_eq!(to_utf16(text, &[(2, 6)]), [[1, 3]]);
         assert_eq!(to_utf16(text, &[(6, 8)]), [[3, 5]]);
-        assert_eq!(to_utf16(text, &[(0, 2), (6, 7), (7, 8)]), [[0, 1], [3, 4], [4, 5]]);
+        assert_eq!(
+            to_utf16(text, &[(0, 2), (6, 7), (7, 8)]),
+            [[0, 1], [3, 4], [4, 5]]
+        );
         assert_eq!(to_utf16(text, &[(8, 8)]), [[5, 5]]);
         assert_eq!(to_utf16("", &[]), Vec::<Range16>::new());
     }
@@ -646,9 +674,17 @@ mod tests {
     #[test]
     fn results_come_in_pages_without_searching_again() {
         let files: Vec<(String, String)> = (0..30)
-            .map(|i| (format!("report-{i:02}.txt"), format!("figures of month {i}")))
+            .map(|i| {
+                (
+                    format!("report-{i:02}.txt"),
+                    format!("figures of month {i}"),
+                )
+            })
             .collect();
-        let files: Vec<(&str, &str)> = files.iter().map(|(n, t)| (n.as_str(), t.as_str())).collect();
+        let files: Vec<(&str, &str)> = files
+            .iter()
+            .map(|(n, t)| (n.as_str(), t.as_str()))
+            .collect();
         let (_dir, session) = indexed(&files);
 
         let mut asked = request("report");
@@ -697,11 +733,19 @@ mod tests {
     #[test]
     fn another_spelling_is_suggested_when_it_finds_more() {
         let mut files: Vec<(String, String)> = (0..12)
-            .map(|i| (format!("letter {i}.txt"), "we will receive the parcel".to_string()))
+            .map(|i| {
+                (
+                    format!("letter {i}.txt"),
+                    "we will receive the parcel".to_string(),
+                )
+            })
             .collect();
         // Somebody else's misspelling: the word exists, once.
         files.push(("typo.txt".into(), "did you recieve it".into()));
-        let files: Vec<(&str, &str)> = files.iter().map(|(n, t)| (n.as_str(), t.as_str())).collect();
+        let files: Vec<(&str, &str)> = files
+            .iter()
+            .map(|(n, t)| (n.as_str(), t.as_str()))
+            .collect();
         let (_dir, session) = indexed(&files);
 
         let asked = request("recieve");
@@ -729,7 +773,12 @@ mod tests {
         // The folder is listed again in the background.
         let gone = (0..100).any(|_| {
             std::thread::sleep(std::time::Duration::from_millis(50));
-            session.search(&request("deleted"), 0, 50).unwrap().unwrap().total == 1
+            session
+                .search(&request("deleted"), 0, 50)
+                .unwrap()
+                .unwrap()
+                .total
+                == 1
         });
         assert!(gone, "the deleted file is no longer found");
     }
@@ -774,7 +823,10 @@ mod tests {
 
         let session = Session::open(&dir.path().join("data")).unwrap();
         assert!(session.wait_idle(60_000));
-        let page = session.search(&request("tomorrow"), 0, 50).unwrap().unwrap();
+        let page = session
+            .search(&request("tomorrow"), 0, 50)
+            .unwrap()
+            .unwrap();
         assert_eq!(page.total, 1);
         assert_eq!(page.results[0].name, "kept.txt");
     }

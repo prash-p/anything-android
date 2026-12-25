@@ -111,6 +111,7 @@ class MainActivity : ComponentActivity() {
                     onPatterns = model::setExcludePatterns,
                     onIndexHidden = model::setIndexHidden,
                     onReadsContents = model::setReadsContents,
+                    onReadsPictures = model::setReadsPictures,
                 ),
             )
             page == Page.PICK_FOLDER || page == Page.PICK_LEFT_OUT -> {

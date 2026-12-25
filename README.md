@@ -18,6 +18,9 @@ Rust) behind an interface written for a phone (Kotlin, Jetpack Compose).
 - **Names and contents together.** PDF, Word, Excel, PowerPoint,
   OpenDocument, RTF, e-books, web pages, plain text and source code; each
   result found by its text shows where the words are.
+- **Reads the text in pictures and scans.** Photos, screenshots and scanned
+  PDFs are found by the words in them (Latin script). The recogniser and
+  its model are part of the app: no picture leaves the device.
 - **Forgives typing mistakes.** `recieve` finds `receive`, and says so; and
   where a misspelling does find a file or two, "Did you mean receive?" is
   one touch away.
@@ -58,6 +61,8 @@ Rust) behind an interface written for a phone (Kotlin, Jetpack Compose).
 |---|---|
 | Engine for Android (`arm64-v8a`, `x86_64`) | builds |
 | Engine through JNI (search, pages of results, excerpts, corrections, suggestions, settings, watching for changes) | tested on a desktop JVM |
+| Text recognition: the engine asking the app for the words of a picture, through JNI | tested with a stand-in recogniser |
+| Text recognition with ML Kit itself | written, **not yet run**: it needs a device |
 | Recent and saved searches | tested |
 | Screens (search, selection, searches to come back to, options, folders, choosing a folder, help, first screen, text of a file) | drawn in tests |
 | Debug APK | builds |
@@ -68,10 +73,9 @@ What is missing, roughly in the order it should come:
 
 1. **A run on real devices**, and what that turns up: the keyboard, the
    permission screen of different makers, how long a first index takes.
-2. **Text in scans and photos (OCR).** The desktop programs use the
-   recogniser of the system; here that is ML Kit, which needs a recogniser
-   of its own in `anything-core`. Photos are most of what a phone holds, so
-   this should only ever run while charging.
+2. **Text recognition beyond Latin script.** ML Kit has recognisers for
+   Chinese, Devanagari, Japanese and Korean, each a library of its own
+   that would have to be in the app. Photos in HEIC are not decoded.
 3. **Parsers in a process of their own.** On the desktop a document is read
    by a second process, so a parser that crashes or hangs on a broken file
    harms nothing. An app cannot start itself a second time; the Android way
@@ -112,6 +116,11 @@ app/      the app: Kotlin and Jetpack Compose
   `SearchViewModel` holds the state and talks to the engine off the main
   thread.
 
+- `MlKitReader` is the text recognition. The engine draws the page of a
+  scan or decodes a picture and asks the app for its words
+  (`engine/PageReader`, `native/src/reader.rs`): on Android the recogniser
+  is a library that only the JVM can call. What was read is kept, so a
+  file that moves is not read again.
 - `Searches` are the recent and the saved searches, with the desktop
   program's rules for what counts as one. `IndexingService` keeps the app
   alive while much is indexed, and `CatchUpWorker` (WorkManager) brings the
@@ -121,6 +130,10 @@ The app asks for access to all files (`MANAGE_EXTERNAL_STORAGE`; on Android
 8 to 10, `WRITE_EXTERNAL_STORAGE`). Without it Android shows an app only its
 own files and other apps' media, and there would be nothing to search. It
 may show a notification while it indexes; it works the same if it may not.
+
+It has no permission to use the network. ML Kit asks for one, to report how
+it is used; the app's manifest takes that away again, together with the
+parts of the library that would send the reports.
 
 ## Building
 
@@ -167,8 +180,11 @@ of them in `app/build/outputs/roborazzi`.
 
 ## Working on the engine
 
-The engine is `anything-core` from the Anything repository, at the release
-named in `native/Cargo.toml`. To work on both at once, point cargo at your
+The engine is `anything-core` from the Anything repository, at the commit
+named in `native/Cargo.toml`: release 0.12.0 and what the app needs that is
+not in a release yet. That commit is on a branch of the Anything repository
+which has to stay until it is merged; with the next release of Anything the
+app should name that release instead. To work on both at once, point cargo at your
 checkout of it for one command, without committing that:
 
 ```sh

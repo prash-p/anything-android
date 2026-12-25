@@ -111,6 +111,8 @@ data class IndexSettings(
     val indexHidden: Boolean = false,
     /** The text inside files is read; otherwise only names are found. */
     val readsContents: Boolean = true,
+    /** The text in scanned documents and in pictures is read as well. */
+    val readsPictures: Boolean = true,
 )
 
 /** What the engine is doing. */
@@ -133,9 +135,21 @@ data class EngineStatus(
     @SerialName("last_checked") val lastChecked: Long? = null,
     @SerialName("index_bytes") val indexBytes: Long = 0,
     @SerialName("index_error") val indexError: String? = null,
+    /** Who reads the text in scans and pictures: "ML Kit (Latin)". Null: nobody can. */
+    @SerialName("ocr_reader") val ocrReader: String? = null,
+    /** Scans and pictures that have yet to be read. */
+    @SerialName("ocr_waiting") val ocrWaiting: Int = 0,
+    @SerialName("ocr_reading") val ocrReading: Boolean = false,
+    @SerialName("ocr_pages_read") val ocrPagesRead: Long = 0,
     /** Another number whenever a search may find something else than before. */
     val changes: Long = 0,
-)
+) {
+    /**
+     * The folders are being gone through, and have been before: this is
+     * looking for what changed, as at every start, and not the first time.
+     */
+    val catchingUp: Boolean get() = scanning != null && lastChecked != null
+}
 
 /** The text of a document as the index has it. */
 @Serializable

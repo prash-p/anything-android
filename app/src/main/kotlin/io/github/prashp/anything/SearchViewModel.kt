@@ -361,7 +361,12 @@ class SearchViewModel(application: Application) : AndroidViewModel(application) 
      * notification keeps Android from stopping the app when it is left.
      */
     private fun keepAliveWhileIndexing(status: EngineStatus) {
-        val much = status.busy && (status.scanning != null || status.contentPending >= IndexingService.WORTH_IT)
+        // Looking for changes at the start is over in seconds, and needs none.
+        val much = status.busy && (
+            (status.scanning != null && !status.catchingUp) ||
+                status.contentPending >= IndexingService.WORTH_IT ||
+                status.ocrWaiting >= IndexingService.WORTH_IT
+            )
         if (much && !serviceAsked) {
             serviceAsked = true
             IndexingService.start(app)
@@ -400,6 +405,7 @@ class SearchViewModel(application: Application) : AndroidViewModel(application) 
     fun takeBackIn(path: String) = configure { it.includeFolder(path) }
     fun setIndexHidden(hidden: Boolean) = configure { it.setIndexHidden(hidden) }
     fun setReadsContents(read: Boolean) = configure { it.setReadsContents(read) }
+    fun setReadsPictures(read: Boolean) = configure { it.setReadsPictures(read) }
     fun setExcludePatterns(patterns: List<String>) = configure { it.setExcludePatterns(patterns) }
 
     // ---- What is done with results --------------------------------------

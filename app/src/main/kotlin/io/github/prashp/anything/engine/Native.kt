@@ -13,7 +13,8 @@ internal object Native {
         System.loadLibrary("anything_android")
     }
 
-    @JvmStatic external fun open(dataDir: String): Long
+    /** [reader] reads the text of scans and pictures, or is null; its languages are separated by commas. */
+    @JvmStatic external fun open(dataDir: String, reader: PageReader?, readerName: String?, readerLanguages: String?): Long
     @JvmStatic external fun close(handle: Long)
 
     /** A page of results, or null when a later search took its place. */

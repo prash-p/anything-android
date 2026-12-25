@@ -349,9 +349,13 @@ private fun Summary(state: SearchUiState) {
             Format.count(results.total),
             Format.elapsed(results.elapsedMicros),
         )
-        status.scanning != null -> stringResource(R.string.status_scanning, Format.count(status.scannedEntries))
+        // The first time through the folders; afterwards the files are all there already.
+        status.scanning != null && !status.catchingUp ->
+            stringResource(R.string.status_scanning, Format.count(status.scannedEntries))
         status.busy && status.contentPending > 0 ->
             stringResource(R.string.status_reading, Format.count(status.contentPending))
+        status.busy && status.ocrWaiting > 0 ->
+            stringResource(R.string.status_reading_pictures, Format.count(status.ocrWaiting))
         results != null -> stringResource(R.string.summary_all, Format.count(results.total))
         else -> ""
     }

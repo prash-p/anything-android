@@ -2,6 +2,7 @@ package io.github.prashp.anything
 
 import io.github.prashp.anything.engine.Engine
 import io.github.prashp.anything.engine.EngineException
+import io.github.prashp.anything.engine.PageReader
 import io.github.prashp.anything.engine.SearchRequest
 import io.github.prashp.anything.engine.SortKey
 import java.io.File
@@ -184,6 +185,98 @@ class EngineTest {
             engine.search(SearchRequest(text = "mountains"))!!.total == 0
         }
         assertTrue("the deleted file is still found", gone)
+    }
+
+    @Test
+    fun theTextInPicturesIsReadByTheAppsRecogniser() {
+        // Stands in for ML Kit: reads the same words in every picture.
+        class Reads : PageReader {
+            override val name = "Stand-in"
+            override val languages = listOf("Latin")
+            val sizes = java.util.Collections.synchronizedList(mutableListOf<String>())
+
+            override fun read(pixels: ByteArray, width: Int, height: Int, languages: String): String {
+                assertEquals(width * height, pixels.size)
+                assertEquals("Latin", languages)
+                if (width == 300) throw IllegalStateException("a picture that cannot be read")
+                sizes += "${width}x$height"
+                return PageReader.Words().apply {
+                    word(10, 10, 80, 20, "Wombat")
+                    word(100, 10, 90, 20, " crossing ")
+                    endOfLine()
+                    word(10, 40, 60, 20, "ahead")
+                    endOfLine()
+                }.toString()
+            }
+        }
+        fun picture(name: String, width: Int) {
+            val image = java.awt.image.BufferedImage(width, 120, java.awt.image.BufferedImage.TYPE_3BYTE_BGR)
+            image.createGraphics().apply {
+                color = java.awt.Color.WHITE
+                fillRect(0, 0, width, 120)
+                dispose()
+            }
+            val file = File(docs, name)
+            // Not compressed: a picture of a few bytes is taken for an icon and not read.
+            assertTrue(javax.imageio.ImageIO.write(image, "bmp", file))
+            // A file that was written just now may still be written: it would wait.
+            file.setLastModified(System.currentTimeMillis() - 3 * 86_400_000L)
+        }
+        picture("sign.bmp", 400)
+        picture("smudge.bmp", 300)
+
+        val reads = Reads()
+        Engine.open(temp.newFolder("data-with-reader"), reads).use { reading ->
+            reading.addRoot(docs.path)
+            assertTrue("reading takes too long", reading.waitIdle(120_000))
+            assertEquals(listOf("400x120"), reads.sizes.toList())
+            val found = reading.search(SearchRequest(text = "wombat crossing"))!!
+            assertEquals(listOf("sign.bmp"), found.results.map { it.name })
+            assertTrue(found.results.single().byContent)
+            assertEquals("Wombat crossing\nahead", reading.preview(found.results.single().id)!!.text)
+            val status = reading.status()
+            assertEquals("Stand-in (Latin)", status.ocrReader)
+            assertEquals(0, status.ocrWaiting)
+            assertEquals(1L, status.ocrPagesRead)
+            assertTrue(reading.settings().readsPictures)
+
+            // Switched off, pictures are found by their names again.
+            reading.setReadsPictures(false)
+            assertTrue(reading.waitIdle(120_000))
+            assertFalse(reading.settings().readsPictures)
+            assertEquals(0, reading.search(SearchRequest(text = "wombat"))!!.total)
+            assertEquals(1, reading.search(SearchRequest(text = "sign"))!!.total)
+        }
+
+        // Without a reader, as before.
+        assertEquals(null, engine.status().ocrReader)
+        assertEquals(0, engine.search(SearchRequest(text = "wombat"))!!.total)
+    }
+
+    @Test
+    fun theIndexIsStillThereWhenTheAppWasStoppedWithoutWarning() {
+        // Android stops an app without telling it. What is on the disk
+        // then is what is there while the engine runs and has nothing to do.
+        val data = temp.newFolder("data-stopped")
+        val later = temp.newFolder("data-later")
+        Engine.open(data).use { first ->
+            first.addRoot(docs.path)
+            assertTrue(first.waitIdle(60_000))
+            data.copyRecursively(later, overwrite = true)
+        }
+        Engine.open(later).use { second ->
+            // At once, before the folders have been gone through again:
+            // by name, and by the text that was read the last time.
+            assertEquals(1, second.search(SearchRequest(text = "shopping"))!!.total)
+            assertEquals(1, second.search(SearchRequest(text = "mountains"))!!.total)
+            // Going through them finds nothing new, and no file is read again.
+            assertTrue(second.waitIdle(60_000))
+            val status = second.status()
+            assertEquals(4, status.entries)
+            assertEquals(3, status.contentIndexed)
+            assertEquals(0L, status.filesRead)
+            assertTrue("the folders were gone through before", status.lastChecked != null)
+        }
     }
 
     @Test

@@ -80,6 +80,7 @@ class Engine private constructor(private var handle: Long) : Closeable {
             excludePatterns = strings(config["exclude"]),
             indexHidden = config["index_hidden"]?.jsonPrimitive?.booleanOrNull ?: false,
             readsContents = config["index_contents"]?.jsonPrimitive?.booleanOrNull ?: true,
+            readsPictures = config["ocr"]?.jsonPrimitive?.booleanOrNull ?: true,
         )
     }
 
@@ -93,6 +94,9 @@ class Engine private constructor(private var handle: Long) : Closeable {
     fun readsContents(): Boolean = settings().readsContents
 
     fun setReadsContents(read: Boolean) = change("index_contents", JsonPrimitive(read))
+
+    /** Read the text in scanned documents and pictures, or find them by name only. */
+    fun setReadsPictures(read: Boolean) = change("ocr", JsonPrimitive(read))
 
     /** Index files and folders whose names begin with a dot as well, or not. */
     fun setIndexHidden(hidden: Boolean) = change("index_hidden", JsonPrimitive(hidden))
@@ -158,11 +162,15 @@ class Engine private constructor(private var handle: Long) : Closeable {
             encodeDefaults = true
         }
 
-        /** Open the index kept in [dataDir], making it if there is none. */
-        fun open(dataDir: File): Engine {
+        /**
+         * Open the index kept in [dataDir], making it if there is none.
+         * With a [reader], the text of scanned documents and of pictures
+         * is read as well; without, they are found by their names.
+         */
+        fun open(dataDir: File, reader: PageReader? = null): Engine {
             dataDir.mkdirs()
             return try {
-                Engine(Native.open(dataDir.absolutePath))
+                Engine(Native.open(dataDir.absolutePath, reader, reader?.name, reader?.languages?.joinToString(",")))
             } catch (e: RuntimeException) {
                 throw EngineException(e.message?.removePrefix("Rust error: ") ?: "cannot open the index", e)
             }
