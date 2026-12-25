@@ -85,8 +85,9 @@ What is missing, roughly in the order it should come:
    every kind of file, so the app deletes for good, after asking),
    filters of one's own, and searching cloud folders that are not
    on the device.
-5. **A release**: signing, a release build in CI, and the declaration that
-   Google Play wants for access to all files.
+5. **The first release**: a signing key in the secrets of the repository
+   (see [Releasing](#releasing)), a run of the release build on a phone,
+   and for Google Play the declaration it wants for access to all files.
 
 32-bit devices (`armeabi-v7a`) are left out on purpose.
 
@@ -178,13 +179,70 @@ it into the test JVM, so `EngineTest` calls exactly what the app calls.
 `ScreensTest` draws the screens (Robolectric, Roborazzi) and leaves pictures
 of them in `app/build/outputs/roborazzi`.
 
+## Releasing
+
+A release is signed with a key that is yours alone and that every later
+release must be signed with too: Android installs an update only over an
+app that was signed with the same key. Make it once, and keep the file and
+its password somewhere that outlives your computer.
+
+```sh
+keytool -genkeypair -keystore anything-release.keystore -storetype PKCS12 \
+    -alias anything -keyalg RSA -keysize 4096 -validity 10000 \
+    -dname "CN=Anything for Android"
+```
+
+The release workflow finds the key in the secrets of the repository
+(Settings, Secrets and variables, Actions), or with the GitHub CLI:
+
+```sh
+base64 -w0 anything-release.keystore | gh secret set RELEASE_KEYSTORE_BASE64   # macOS: base64 -i
+gh secret set RELEASE_KEYSTORE_PASSWORD      # asks for the password
+gh secret set RELEASE_KEY_ALIAS --body anything
+```
+
+(`RELEASE_KEY_PASSWORD` only if the key has another password than its
+keystore, which one made as above has not.)
+
+Then, for each release:
+
+1. Say the version in `gradle.properties` (`anything.version=0.2.0`) and
+   commit that. The number Android compares versions by follows from it.
+2. Tag the commit `v0.2.0` and push the tag.
+
+The workflow *Release* runs the tests, builds and signs, and makes a
+GitHub release with
+
+- `anything-<version>-arm64-v8a.apk`, for phones and tablets,
+- `anything-<version>-x86_64.apk`, for emulators and Chromebooks,
+- `anything-<version>.aab`, the app bundle that Google Play wants,
+- `SHA256SUMS`.
+
+Started by hand (Actions, Release, Run workflow) it builds the same files
+and keeps them with the run without releasing anything: the way to try a
+release build on a phone first.
+
+To build a signed release on your own computer, say where the key is:
+
+```sh
+export ANYTHING_KEYSTORE=/path/to/anything-release.keystore
+export ANYTHING_KEYSTORE_PASSWORD=...
+export ANYTHING_KEY_ALIAS=anything
+./gradlew assembleRelease bundleRelease
+```
+
+Without these the release build is made all the same, unsigned.
+
+For Google Play, upload the `.aab`. With Play App Signing, Google signs
+what users get with a key it keeps, and the key above is the *upload key*
+that proves the bundle is yours.
+
 ## Working on the engine
 
 The engine is `anything-core` from the Anything repository, at the commit
 named in `native/Cargo.toml`: release 0.12.0 and what the app needs that is
-not in a release yet. That commit is on a branch of the Anything repository
-which has to stay until it is merged; with the next release of Anything the
-app should name that release instead. To work on both at once, point cargo at your
+not in a release yet. With the next release of Anything the app should name
+that release instead. To work on both at once, point cargo at your
 checkout of it for one command, without committing that:
 
 ```sh

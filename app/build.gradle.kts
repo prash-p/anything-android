@@ -11,6 +11,28 @@ plugins {
 val engineAbis: List<String> = (providers.gradleProperty("anything.abis").orNull ?: "arm64-v8a,x86_64")
     .split(',').map { it.trim() }.filter { it.isNotEmpty() }
 
+/** The version of the app, said once: `anything.version` in gradle.properties. */
+val appVersion: String = providers.gradleProperty("anything.version").get()
+
+/**
+ * The number that goes with it, which every release must have higher than
+ * the one before: 0.1.0 is 100, 1.2.3 is 10203.
+ */
+val appVersionCode: Int = appVersion.split('.').map { it.toIntOrNull() }.let { parts ->
+    require(parts.size == 3 && parts.all { it != null && it in 0..99 }) {
+        "anything.version must be three numbers below 100, as in 1.2.3: $appVersion"
+    }
+    parts[0]!! * 10_000 + parts[1]!! * 100 + parts[2]!!
+}
+
+/**
+ * The key that releases are signed with is not in the repository. Whoever
+ * builds a release says where it is, in the environment (see "Releasing"
+ * in the README); without it the release build is left unsigned.
+ */
+fun signingValue(name: String): String? = providers.environmentVariable(name).orNull?.takeIf { it.isNotBlank() }
+val releaseKeystore: String? = signingValue("ANYTHING_KEYSTORE")
+
 android {
     namespace = "io.github.prashp.anything"
     compileSdk {
@@ -25,15 +47,28 @@ android {
         // 26 (Android 8): what the launcher icon and the storage code count on.
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = appVersionCode
+        versionName = appVersion
         ndk {
             abiFilters += engineAbis
         }
     }
 
+    signingConfigs {
+        if (releaseKeystore != null) {
+            create("release") {
+                storeFile = file(releaseKeystore)
+                storePassword = signingValue("ANYTHING_KEYSTORE_PASSWORD")
+                keyAlias = signingValue("ANYTHING_KEY_ALIAS")
+                // A key in a PKCS12 keystore has the password of its keystore.
+                keyPassword = signingValue("ANYTHING_KEY_PASSWORD") ?: signingValue("ANYTHING_KEYSTORE_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         release {
+            signingConfig = signingConfigs.findByName("release")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
