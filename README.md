@@ -3,6 +3,17 @@
 Find any file on your phone the moment you start typing — by its name or by
 the text inside it.
 
+<p align="center">
+  <a href="docs/demo.mp4"><img src="docs/demo.webp" width="880" alt="Anything for Android in a minute and three quarters: results on every keystroke, from names and from the text of documents; the text of a file with every match marked; words found in a photographed receipt and in a screenshot of a chat; a misspelt word forgiven, and another spelling offered; one touch for a kind of file; the search language and the page that explains it; names only and newest first; a file that was opened coming first; three results chosen at once; a saved search and the recent ones under the empty box; the folders that are indexed; the first screen and the first reading of the storage; and the app by day"></a>
+</p>
+
+<p align="center">
+  <sub>A minute and three quarters of the app's own screens, searching a storage of 31,000 files. They were drawn on a computer, by the
+  app's tests with the whole app behind them, not filmed on a phone: the phone around them is a drawing, and the text in the pictures
+  was read by a stand-in for the phone's recogniser. <a href="scripts/demo">How it is made</a>.
+  The same video in full size: <a href="docs/demo.mp4"><code>docs/demo.mp4</code></a>.</sub>
+</p>
+
 This is the Android app of [Anything](https://github.com/prash-p/anything),
 the desktop search tool. It is the same search engine (`anything-core`, in
 Rust) behind an interface written for a phone (Kotlin, Jetpack Compose).
@@ -178,6 +189,10 @@ cd native && cargo test          # the session, on this computer
 it into the test JVM, so `EngineTest` calls exactly what the app calls.
 `ScreensTest` draws the screens (Robolectric, Roborazzi) and leaves pictures
 of them in `app/build/outputs/roborazzi`.
+
+The video at the top is made from pictures too: `DemoShots` runs the whole
+app on a storage made for it and takes them, only when it is asked to. See
+[`scripts/demo`](scripts/demo/README.md).
 
 ## Releasing
 

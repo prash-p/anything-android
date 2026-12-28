@@ -1,0 +1,863 @@
+<!doctype html>
+<!--
+  The demo video of Anything for Android, as a page: everything in it is a
+  function of the time, which render.js sets frame by frame (window.seek)
+  while it photographs the page. The pictures of the app come from the
+  test DemoShots (see ../README.md); render.js tells the page where they
+  are and what is where in them (window.film).
+
+  The phone around the pictures, the bars of the system above and below
+  them, and the finger are drawn here: the pictures are of the app alone.
+-->
+<meta charset="utf-8">
+<title>Anything for Android: the demo video</title>
+<style>
+  html, body { margin: 0; background: #070718; overflow: hidden; }
+  #film {
+    position: relative; width: 1280px; height: 720px; overflow: hidden;
+    background: #070718; color: #fff;
+    font-family: "Inter", "Helvetica Neue", Arial, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  #film * { box-sizing: border-box; }
+  .layer { position: absolute; left: 0; top: 0; width: 1280px; height: 720px; pointer-events: none; }
+
+  /* Light behind everything, in the colours of the icon. */
+  .glow { position: absolute; border-radius: 50%; }
+  #glow1 { width: 1100px; height: 1100px; background: radial-gradient(closest-side, rgba(63,160,255,.55), rgba(63,160,255,0)); }
+  #glow2 { width: 1200px; height: 1200px; background: radial-gradient(closest-side, rgba(122,47,232,.55), rgba(122,47,232,0)); }
+  #glow3 { width: 800px; height: 800px; background: radial-gradient(closest-side, rgba(255,164,28,.16), rgba(255,164,28,0)); }
+  .streak {
+    position: absolute; height: 3px; border-radius: 2px;
+    background: linear-gradient(90deg, rgba(255,255,255,0), rgba(255,255,255,.9));
+  }
+  .streak.gold { background: linear-gradient(90deg, rgba(255,164,28,0), #FFD560); }
+
+  /* The phone. Its measures are those of the app: one of them is one dp. */
+  #cam { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+  .tilt { transform-origin: 50% 50%; }
+  .phone {
+    position: relative; width: 435px; height: 918px; border-radius: 58px; background: #05050a;
+    box-shadow: 0 0 0 1.5px #3b3c48, 0 0 0 4px #14141b, 0 0 0 5px rgba(255,255,255,.17),
+                0 40px 90px rgba(0,0,0,.6), 0 0 120px rgba(79,91,240,.45);
+  }
+  .phone::before, .phone::after {
+    content: ""; position: absolute; right: -7px; width: 3px; border-radius: 0 2px 2px 0; background: #2c2d38;
+  }
+  .phone::before { top: 178px; height: 54px; }
+  .phone::after { top: 262px; height: 104px; }
+  .screen {
+    position: absolute; left: 12px; top: 12px; width: 411px; height: 894px; border-radius: 46px; overflow: hidden;
+    background: #131318;
+  }
+  .shots { position: absolute; left: 0; top: 30px; width: 411px; height: 840px; }
+  .shots img { position: absolute; left: 0; top: 0; width: 411px; height: 840px; visibility: hidden; }
+  /* What Android draws above and below an app: the time and the state of
+     the phone, and the line that is swiped to leave. */
+  .status {
+    position: absolute; left: 0; top: 0; width: 411px; height: 30px; padding: 5px 24px 0 26px;
+    display: flex; align-items: center; justify-content: space-between;
+    font-size: 13px; font-weight: 600; letter-spacing: .01em;
+  }
+  .status svg { width: 50px; height: 13px; display: block; }
+  .lens {
+    position: absolute; left: 199px; top: 9px; width: 13px; height: 13px; border-radius: 50%; background: #000;
+    box-shadow: 0 0 0 1px rgba(255,255,255,.1);
+  }
+  .gesture { position: absolute; left: 0; top: 870px; width: 411px; height: 24px; }
+  .gesture i { position: absolute; left: 147px; top: 10px; width: 117px; height: 4.5px; border-radius: 3px; }
+  /* Over the picture of the app, in its measures. */
+  #over { position: absolute; left: 12px; top: 42px; width: 411px; height: 840px; }
+  .mark {
+    position: absolute; border: 2.5px solid #FFC83D; border-radius: 9px; opacity: 0;
+    box-shadow: 0 0 0 4px rgba(255,200,61,.18), 0 0 26px rgba(255,180,40,.55);
+  }
+  .tag {
+    position: absolute; font-size: 12.5px; font-weight: 700; letter-spacing: .02em; color: #201400; opacity: 0;
+    background: linear-gradient(#FFE27A, #FFB020); border-radius: 999px; padding: 4px 11px; white-space: nowrap;
+    box-shadow: 0 6px 18px rgba(0,0,0,.45);
+  }
+  /* The finger: where the screen is touched. (A screen that nobody holds
+     has no finger to photograph.) */
+  #finger {
+    position: absolute; left: 0; top: 0; width: 46px; height: 46px; margin: -23px 0 0 -23px; border-radius: 50%;
+    background: radial-gradient(rgba(255,255,255,.62), rgba(190,196,255,.36));
+    border: 2px solid #fff; box-shadow: 0 0 0 1.5px rgba(10,10,40,.4), 0 5px 16px rgba(0,0,0,.45); opacity: 0;
+  }
+  #ripple {
+    position: absolute; left: 0; top: 0; width: 46px; height: 46px; margin: -23px 0 0 -23px; border-radius: 50%;
+    border: 2.5px solid #FFD560; box-shadow: 0 0 18px rgba(255,200,61,.6); opacity: 0;
+  }
+
+  /* A picture that was found, beside the phone. */
+  .card {
+    position: absolute; left: 0; top: 0; border-radius: 14px; overflow: hidden; background: #111;
+    box-shadow: 0 0 0 1px rgba(255,255,255,.22), 0 30px 70px rgba(0,0,0,.6), 0 0 90px rgba(79,91,240,.35);
+    transform-origin: 50% 50%; visibility: hidden;
+  }
+  .card img { display: block; width: 100%; }
+  .card .mark { border-width: 3px; }
+  .card .tag { font-size: 14px; }
+
+  /* Words. */
+  #caption { position: absolute; left: 56px; top: 126px; width: 600px; }
+  #caption h1 {
+    margin: 0; font-family: "Inter Display", "Inter", sans-serif; font-weight: 700; font-size: 49px;
+    letter-spacing: -.022em; line-height: 1.1;
+  }
+  #caption h1 span { display: inline-block; white-space: pre; }
+  #caption p { margin: 15px 0 0; width: 540px; font-size: 21px; line-height: 1.38; font-weight: 500; color: rgba(255,255,255,.74); }
+  .hot {
+    background: linear-gradient(90deg, #FFE96B, #FFA41C); -webkit-background-clip: text; background-clip: text;
+    color: transparent;
+  }
+  .cool {
+    background: linear-gradient(90deg, #7CC4FF, #B49CFF); -webkit-background-clip: text; background-clip: text;
+    color: transparent;
+  }
+  #brand {
+    position: absolute; left: 56px; top: 38px; display: flex; align-items: center; gap: 11px;
+    font-family: "Inter Display", "Inter", sans-serif; font-weight: 700; font-size: 24px; letter-spacing: -.01em;
+  }
+  #brand svg { width: 40px; height: 40px; filter: drop-shadow(0 6px 14px rgba(0,0,0,.5)); }
+  #brand i {
+    font-style: normal; font-family: "Inter", sans-serif; font-size: 13px; font-weight: 700; letter-spacing: .05em;
+    text-transform: uppercase; padding: 4px 10px; border-radius: 999px; margin-left: 3px;
+    background: rgba(255,255,255,.12); border: 1px solid rgba(255,255,255,.26); color: rgba(255,255,255,.9);
+  }
+  #chips { position: absolute; left: 56px; top: 408px; width: 520px; display: flex; flex-wrap: wrap; gap: 10px; }
+  .chip {
+    font-size: 17px; font-weight: 650; padding: 8px 15px; border-radius: 999px; white-space: nowrap;
+    background: rgba(30,30,58,.82); border: 1px solid rgba(255,255,255,.28);
+    box-shadow: 0 10px 30px rgba(0,0,0,.5);
+  }
+  /* The beginning and the end. */
+  #intro, #outro { display: flex; align-items: center; justify-content: center; flex-direction: column; }
+  .lockup { display: flex; align-items: center; gap: 44px; }
+  .lockup svg { width: 230px; height: 230px; overflow: visible; filter: drop-shadow(0 30px 60px rgba(0,0,0,.55)); }
+  .wordmark {
+    font-family: "Inter Display", "Inter", sans-serif; font-weight: 800; font-size: 132px; letter-spacing: -.045em;
+    line-height: 1; white-space: nowrap;
+  }
+  .wordmark span { display: inline-block; }
+  .droid {
+    display: inline-block; margin: 16px 0 0 6px; font-size: 27px; font-weight: 800; letter-spacing: .09em;
+    text-transform: uppercase; padding: 8px 20px 7px; border-radius: 999px; color: #201400;
+    background: linear-gradient(90deg, #FFE96B, #FFA41C); box-shadow: 0 8px 28px rgba(255,164,28,.35);
+    transform-origin: 0 50%;
+  }
+  .line { margin-top: 42px; font-size: 33px; font-weight: 500; color: rgba(255,255,255,.82); white-space: nowrap; }
+  .line span { display: inline-block; white-space: pre; }
+  #points { display: flex; gap: 16px; margin-top: 38px; }
+  #points div {
+    font-size: 23px; font-weight: 650; padding: 11px 24px; border-radius: 999px;
+    background: rgba(255,255,255,.1); border: 1px solid rgba(255,255,255,.24);
+  }
+  #where { margin-top: 30px; font-size: 22px; font-weight: 500; color: rgba(255,255,255,.6); letter-spacing: .01em; }
+  #flash { background: radial-gradient(circle at 50% 46%, #fff, rgba(255,240,190,.75) 35%, rgba(255,255,255,0) 72%); opacity: 0; }
+  #veil { background: #070718; opacity: 0; }
+</style>
+
+<div id="film">
+  <div class="layer" id="back">
+    <div class="glow" id="glow1"></div>
+    <div class="glow" id="glow2"></div>
+    <div class="glow" id="glow3"></div>
+  </div>
+  <div class="layer" id="streaks"></div>
+
+  <div class="layer" id="stage">
+    <div id="cam"><div class="tilt" id="tilt">
+      <div class="phone">
+        <div class="screen" id="screen">
+          <div class="shots" id="shots"></div>
+          <div class="status" id="status">
+            <span id="clock"></span>
+            <svg viewBox="0 0 50 13" fill="currentColor">
+              <path d="M8.2 1.4c3.1 0 5.9 1.2 8 3.2L8.2 12.9.2 4.6c2.1-2 4.9-3.2 8-3.2z"/>
+              <path d="M31 .9v11.6H19.4z"/>
+              <rect x="39.5" y="1.8" width="8" height="10.7" rx="1.5"/><rect x="41.9" y=".5" width="3.2" height="2" rx=".6"/>
+            </svg>
+          </div>
+          <div class="lens"></div>
+          <div class="gesture" id="gesture"><i></i></div>
+        </div>
+        <div id="over">
+          <div class="mark" id="mark1"></div><div class="tag" id="tag1"></div>
+          <div class="mark" id="mark2"></div><div class="tag" id="tag2"></div>
+          <div id="ripple"></div><div id="finger"></div>
+        </div>
+      </div>
+    </div></div>
+  </div>
+
+  <div class="layer" id="side">
+    <div class="card" id="card1"><img alt=""><div class="mark"></div></div>
+    <div class="card" id="card2"><img alt=""><div class="mark"></div></div>
+  </div>
+  <div class="layer" id="words">
+    <div id="brand"></div>
+    <div id="chips"></div>
+    <div id="caption"><h1></h1><p></p></div>
+  </div>
+
+  <div class="layer" id="intro">
+    <div class="lockup"><div id="intrologo"></div>
+      <div><div class="wordmark" id="introname"></div><div class="droid" id="introdroid">for Android</div></div></div>
+    <div class="line" id="introline"></div>
+  </div>
+  <div class="layer" id="outro">
+    <div class="lockup"><div id="outrologo"></div>
+      <div><div class="wordmark" id="outroname"></div><div class="droid" id="outrodroid">for Android</div></div></div>
+    <div id="points"><div>As you type</div><div>Inside files and photos</div><div>Nothing leaves the phone</div></div>
+    <div id="where">Free and open source &nbsp;·&nbsp; github.com/prash-p/anything-android</div>
+  </div>
+  <div class="layer" id="flash"></div>
+  <div class="layer" id="veil"></div>
+</div>
+
+<script>
+"use strict";
+// What render.js fills in: the drawing of the icon; the pictures of the
+// app by their names ("lisbon-3"), each with the colours at its top and
+// bottom; where things are in them ("in-name": x, y, width, height, in
+// dots of the pictures); how many such dots are one dp; and the pictures
+// that were found, to show beside the phone.
+const film = window.film || { logo: "", pictures: {}, places: {}, density: 2.625, files: 0, clock: "9:41", found: {} };
+const $ = (id) => document.getElementById(id);
+
+// ---------------------------------------------------------------- the time
+const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+const ease = {
+  linear: (k) => k,
+  out: (k) => 1 - Math.pow(1 - k, 3),
+  in: (k) => k * k * k,
+  both: (k) => (k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2),
+  back: (k) => 1 + 2.70158 * Math.pow(k - 1, 3) + 1.70158 * Math.pow(k - 1, 2),
+  spring: (k) => 1 - Math.exp(-6.5 * k) * Math.cos(11 * k),
+};
+// From a to b between two times.
+const move = (t, t0, t1, a, b, how = ease.both) => a + (b - a) * how(clamp((t - t0) / (t1 - t0)));
+// 0 → 1 → 0: in between t0 and t1, out between t2 and t3.
+const shown = (t, t0, t1, t2, t3) => Math.min(move(t, t0, t1, 0, 1, ease.out), move(t, t2, t3, 1, 0, ease.in));
+// A value that goes through points [time, value]; each is reached with
+// the easing named after it.
+function along(t, points) {
+  if (t <= points[0][0]) return points[0][1];
+  for (let i = 1; i < points.length; i++) {
+    const [t1, b, how] = points[i];
+    if (t <= t1) {
+      const [t0, a] = points[i - 1];
+      const k = (how || ease.both)((t - t0) / (t1 - t0));
+      return Array.isArray(a) ? a.map((v, n) => v + (b[n] - v) * k) : a + (b - a) * k;
+    }
+  }
+  return points[points.length - 1][1];
+}
+
+// -------------------------------------------------------------- the icon
+function icon(into, parts) {
+  const drawing = new DOMParser().parseFromString(film.logo, "image/svg+xml").documentElement;
+  // The colours are defined once for the page; the parts get classes.
+  if (document.querySelector("#film svg defs")) drawing.querySelector("defs").remove();
+  for (const part of drawing.querySelectorAll("[id]")) {
+    if (part.closest("defs")) continue;
+    part.setAttribute("class", part.id);
+    part.removeAttribute("id");
+  }
+  drawing.removeAttribute("width");
+  drawing.removeAttribute("height");
+  const made = document.importNode(drawing, true);
+  $(into).appendChild(made);
+  if (!parts) return made;
+  const pick = (name) => made.querySelector("." + name);
+  return { all: made, tile: pick("tile-of-the-icon"), lines: [...pick("lines-of-text").children],
+           glass: pick("magnifier"), bolt: pick("the-bolt") };
+}
+function letters(into, text) {
+  for (const letter of text) {
+    const span = document.createElement("span");
+    span.textContent = letter;
+    $(into).appendChild(span);
+  }
+  return [...$(into).children];
+}
+const introIcon = icon("intrologo", true);
+const outroIcon = icon("outrologo", true);
+icon("brand");
+$("brand").appendChild(document.createTextNode("Anything"));
+$("brand").appendChild(Object.assign(document.createElement("i"), { textContent: "Android" }));
+const introName = letters("introname", "Anything");
+const outroName = letters("outroname", "Anything");
+$("introline").innerHTML = ["Find any file on your phone ", "<b class=hot>the moment</b> ", "you start typing."]
+  .map((part) => `<span>${part}</span>`).join("");
+const introLine = [...$("introline").children];
+// The parts of the icon move about their own middles.
+for (const drawn of [introIcon, outroIcon]) {
+  drawn.bolt.style.transformBox = drawn.glass.style.transformBox = "fill-box";
+  drawn.bolt.style.transformOrigin = drawn.glass.style.transformOrigin = "50% 50%";
+}
+
+// The icon is put together: the tile, the magnifier, the lines of text
+// that fly in, and the bolt that strikes at the time that is returned.
+function assemble(drawn, t, start) {
+  const u = t - start;
+  drawn.tile.style.opacity = move(u, 0, 0.3, 0, 1, ease.out);
+  drawn.all.style.transform = `scale(${move(u, 0, 0.75, 0.3, 1, ease.spring)}) rotate(${move(u, 0, 0.7, -14, 0, ease.out)}deg)`;
+  drawn.glass.style.opacity = move(u, 0.3, 0.6, 0, 1);
+  drawn.glass.style.transform = `translate(${move(u, 0.3, 0.85, 150, 0, ease.back)}px, ${move(u, 0.3, 0.85, 150, 0, ease.back)}px) scale(${move(u, 0.3, 0.85, 0.6, 1, ease.back)})`;
+  drawn.lines.forEach((line, n) => {
+    const from = 0.55 + [0.06, 0, 0.12, 0.18][n];
+    line.style.opacity = move(u, from, from + 0.12, 0, 1);
+    line.style.transform = `translateX(${move(u, from, from + 0.4, -620, 0, ease.out)}px)`;
+  });
+  drawn.bolt.style.opacity = u < 1.02 ? 0 : 1;
+  drawn.bolt.style.transform = `scale(${move(u, 1.02, 1.5, 2.6, 1, ease.spring)}) rotate(${move(u, 1.02, 1.3, -18, 0, ease.out)}deg)`;
+  return start + 1.05;
+}
+
+// ----------------------------------------------------------- the pictures
+const has = (name) => name in film.pictures;
+// The empty search box before a scene, as it was then.
+const blank = (scene) => (has(`blank-${scene}`) ? `blank-${scene}` : "start");
+const count = (name) => Object.keys(film.pictures)
+  .filter((key) => key.startsWith(name + "-") && /^\d+$/.test(key.slice(name.length + 1))).length;
+// Where something is in the pictures, in dp: [x, y, width, height].
+const DP = film.density;
+function where(place) {
+  const dots = Array.isArray(place) ? place : film.places[place];
+  if (!dots) throw new Error(`no place is called ${place}`);
+  return dots.map((dot) => dot / DP);
+}
+// From the left of one place to the right of another, as high as the first.
+const across = (a, b) => {
+  const [ax, ay, , ah] = film.places[a], [bx, , bw] = film.places[b];
+  return [ax, ay, bx + bw - ax, ah];
+};
+
+// What the phone shows, as a list of [time, picture], and where its
+// screen is touched.
+const reel = [], touches = [];
+// One picture for every letter that is typed. Returns when the last is.
+function typed(name, at, each) {
+  const keys = count(name);
+  for (let i = 1; i <= keys; i++) reel.push([at + (i - 1) * each, `${name}-${i}`]);
+  return at + keys * each;
+}
+// A touch, and the picture that follows it.
+function tap(at, place, then) {
+  touches.push({ at, place, held: 0 });
+  if (then) reel.push([at + 0.07, then]);
+  return at;
+}
+// A touch that stays: Android takes it for one after half a second.
+function hold(at, place, then) {
+  touches.push({ at, place, held: 0.5 });
+  reel.push([at + 0.5, then]);
+  return at + 0.5;
+}
+// The box is emptied with its ×.
+function emptied(at, scene) {
+  tap(at, `${scene}-clear`, blank(scene));
+}
+const current = (list, t) => {
+  let name = list[0][1];
+  for (const [at, next] of list) if (t >= at) name = next;
+  return name;
+};
+
+// ---------------------------------------------------------- what happens
+// The times of the scenes.
+const S = { instant: 4.1 };
+reel.push([0, "start"]);
+
+// Results on every keystroke, from names and from what is in the files.
+const lisbonTyped = typed("lisbon", S.instant + 2.0, 0.27);
+S.text = lisbonTyped + 4.7;
+
+// A touch that stays selects a result; its menu shows the text of the
+// file, and the arrows there step from match to match.
+const T = S.text;
+const selected = hold(T + 0.35, "text-hold", "text-selected");
+tap(selected + 0.7, "text-more", "text-menu");
+const page = tap(selected + 1.45, "text-line", "text-1");
+const steps = [2, 3, 4, 5].map((match, n) => tap(page + 1.25 + n * 0.72, `text-next-${match}`, `text-${match}`));
+S.photos = steps[3] + 1.5;
+
+// The words in a photograph, and in a screenshot of a chat.
+const P = S.photos;
+reel.push([P - 0.35, blank("photo")]);
+const photoTyped = typed("photo", P + 0.5, 0.115);
+const chat = photoTyped + 3.7;
+emptied(chat - 0.25, "chat");
+const chatTyped = typed("chat", chat + 0.3, 0.115);
+S.mistakes = chatTyped + 3.4;
+
+// A word that is misspelt: found all the same. And one that is found as
+// it was typed, where another spelling finds more.
+const M = S.mistakes;
+reel.push([M - 0.3, blank("mistake")]);
+const mistakeTyped = typed("mistake", M + 0.45, 0.16);
+const meant = mistakeTyped + 2.5;
+emptied(meant - 0.25, "meant");
+const meantTyped = typed("meant", meant + 0.25, 0.14);
+const taken = tap(meantTyped + 1.5, "meant-touch", "meant-taken");
+S.kinds = taken + 1.7;
+
+// A kind of file, with one touch.
+const K = S.kinds;
+reel.push([K - 0.3, blank("kinds")]);
+const kinds = ["Images", "Documents", "Audio"];
+kinds.forEach((kind, n) => tap(K + 0.9 + n * 1.1, `kind-${kind}`, `kind-${kind}`));
+S.power = K + 4.4;
+
+// The search language: the page that says how, an example of it touched,
+// and a search with filters typed.
+const W = S.power;
+reel.push([W - 0.3, "kind-All"]);
+tap(W + 0.4, "help-more", "help-menu");
+const helped = tap(W + 1.15, "help-line", "help");
+const either = tap(helped + 1.7, "help-example", "either");
+emptied(either + 1.9, "filters");
+const filtersTyped = typed("filters", either + 2.15, 0.06);
+S.options = filtersTyped + 2.4;
+
+// How a search is meant, and the order of what it finds: a sheet.
+const O = S.options;
+reel.push([O - 0.3, blank("options")]);
+const optionsTyped = typed("options", O + 0.3, 0.1);
+tap(optionsTyped + 0.5, "options-more", "options-menu");
+const sheet = tap(optionsTyped + 1.15, "options-line", "options-sheet");
+const names = tap(sheet + 1.2, "options-names", "options-names");
+const newest = tap(names + 1.0, "options-newest", "options-newest");
+const sheetGone = newest + 1.2;
+reel.push([sheetGone, "options-done"]);
+S.rank = sheetGone + 1.2;
+
+// What is opened comes first: the second of two names that match as well
+// is opened, and leads the next time.
+const R = S.rank;
+reel.push([R - 0.3, blank("rank")]);
+const rankTyped = typed("rank", R + 0.35, 0.09);
+const opened = tap(rankTyped + 1.4, "rank-open", "rank-opened");
+emptied(opened + 0.95, "again");
+const againTyped = typed("again", opened + 1.2, 0.075);
+S.several = againTyped + 2.2;
+
+// Several at once: one is held, the others are touched; and their menu,
+// of which a line is touched.
+const V = S.several;
+reel.push([V - 0.3, blank("several")]);
+const severalTyped = typed("several", V + 0.3, 0.08);
+const first = hold(severalTyped + 0.5, "chosen-hold", "chosen-1");
+tap(first + 0.6, "chosen-touch-2", "chosen-2");
+const third = tap(first + 1.1, "chosen-touch-3", "chosen-3");
+const menu = tap(third + 2.2, "chosen-more", "chosen-menu");
+const copied = tap(menu + 1.5, "chosen-line", "chosen-copied");
+S.searches = copied + 0.7;
+
+// Searches to come back to: one is kept with the star; it and the last
+// ones are under the empty box, and one of them is searched for again.
+const H = S.searches;
+const star = tap(H + 0.7, "star", "saved");
+const recalled = star + 1.3;
+emptied(recalled, "recall");
+const again = tap(recalled + 2.6, "recall-touch", "recall-again");
+S.index = again + 1.5;
+
+// What is indexed, and what is in the index.
+const I = S.index;
+tap(I + 0.3, "folders-more", "folders-menu");
+const folders = tap(I + 1.0, "folders-line", "folders");
+const swiped = folders + 2.0;
+touches.push({ at: swiped, place: [540, 1700, 0, 0], held: 0, to: [540, 800, 0, 0], takes: 0.4 });
+reel.push([swiped + 0.22, "folders-more"]);
+const facts = swiped + 2.7;
+reel.push([facts, "facts"]);
+S.first = facts + 2.6;
+
+// The first time: the app asks to be let at the files, and goes through
+// them. That took a while and is shown faster: a picture of every now and
+// then, fifteen of them a second.
+const F = S.first;
+reel.push([F - 0.3, "access"]);
+const allowed = tap(F + 3.0, "allow", null);
+const lapseFrom = allowed + 0.1, lapseLength = 3.2;
+const lapsed = count("index"), lapseSteps = Math.round(lapseLength * 15);
+for (let i = 0; i < lapseSteps; i++) {
+  reel.push([lapseFrom + i / 15, `index-${1 + Math.round(i * (lapsed - 1) / (lapseSteps - 1))}`]);
+}
+const indexed = lapseFrom + lapseLength;
+reel.push([indexed, "start"]);
+S.light = indexed + 2.2;
+
+// By day.
+const L = S.light;
+reel.push([L - 0.25, "light-start"]);
+const lightTyped = typed("light", L + 1.4, 0.16);
+S.end = lightTyped + 2.0;
+const LENGTH = S.end + 5.9;
+
+reel.sort((a, b) => a[0] - b[0]);
+touches.sort((a, b) => a.at - b.at);
+
+// Only the pictures that are shown are loaded: the others would be many.
+const shots = {};
+for (const name of new Set(reel.map(([, name]) => name))) {
+  if (!has(name)) throw new Error(`there is no picture called ${name}`);
+  const picture = new Image();
+  picture.src = film.pictures[name].src;
+  picture.decoding = "sync";
+  $("shots").appendChild(picture);
+  shots[name] = picture;
+}
+$("clock").textContent = film.clock;
+
+// The camera: which point of the phone (x, y, counted from its corner; the
+// picture of the app begins at 12, 42) is where on the film (ax, ay), and
+// how large (scale).
+const view = (x, y, scale, ax = 962, ay = 360) => [ax - x * scale, ay - y * scale, scale];
+const WHOLE = view(217.5, 459, 0.7, 950, 362);
+// The top of the phone: the search box and the first results.
+const TOP = view(217.5, 0, 1.25, 962, 34);
+// Its bottom: a sheet, the end of a page.
+const LOW = view(217.5, 918, 1.25, 962, 690);
+// The middle of the first screen.
+const MIDDLE = view(217.5, 500, 1.2, 962, 360);
+const camera = [
+  [0, WHOLE],
+  [S.instant + 0.9, WHOLE], [S.instant + 1.8, TOP],
+  [steps[2] - 0.15, TOP], [steps[2] + 0.6, LOW],
+  [P - 0.6, LOW], [P + 0.25, TOP],
+  [sheet - 0.1, TOP], [sheet + 0.7, LOW],
+  [sheetGone - 0.1, LOW], [sheetGone + 0.7, TOP],
+  [swiped, TOP], [swiped + 0.8, LOW],
+  [F - 0.45, LOW], [F + 0.45, MIDDLE],
+  [allowed + 0.15, MIDDLE], [allowed + 1.0, TOP],
+  [L - 0.5, TOP], [L + 0.45, WHOLE],
+  [L + 1.3, WHOLE], [L + 2.1, TOP],
+];
+
+// Words beside the phone: [from, to, title, lines below]. In a title, *…*
+// is set in gold and _…_ in blue.
+const photoName = film.found.photo ? film.found.photo.name : "The photo";
+const many = Number(film.files).toLocaleString("en-US");
+const captions = [
+  [S.instant + 0.5, lisbonTyped + 1.2, "Results on *every keystroke.*", "Type, and the list is already there."],
+  [lisbonTyped + 1.4, T - 0.25, "Names _and_ contents, *together.*", "One box for file names, folders and the text inside documents."],
+  [T + 0.05, page - 0.1, "Touch and hold *for more.*", "Share it, show it in its folder, rename it. Or read it right here."],
+  [page + 0.1, P - 0.3, "See *where the words are.*", "The text of the file, with every match marked. The arrows step from one to the next."],
+  [P + 0.1, photoTyped + 0.5, "Reads *photos and screenshots,* too.", "Receipts, letters, signs, chats: the words in a picture are read on the phone itself."],
+  [photoTyped + 0.7, chat - 0.3, "Found *in a photograph.*", `${photoName} is a picture of a receipt.`],
+  [chat + 0.1, M - 0.3, "The password *somebody sent you.*", "It is in a screenshot of a chat. Type what it said."],
+  [M + 0.1, meant - 0.3, "Forgives *typing mistakes.*", "“insurence” finds “insurance”, and says so."],
+  [meant + 0.1, K - 0.3, "Or asks: *did you mean…?*", "Where a word finds little as it was typed, and more in another spelling."],
+  [K + 0.1, W - 0.3, "One touch for *a kind of file.*", "The newest photos, documents or recordings, before a word is typed."],
+  [W + 0.1, either - 0.15, "*Powerful* when you need it.", "The search language of the desktop program, and a page that says how."],
+  [either + 0.05, either + 1.8, "Touch *an example.*", "budget | forecast finds either of the two."],
+  [either + 2.0, O - 0.3, "Filters, phrases, *dates.*", "Here: what is in the camera folder and larger than 100 MB."],
+  [O + 0.1, R - 0.3, "Only names. *Newest first.*", "Match case, whole words and regular expressions are one sheet away."],
+  [R + 0.05, opened + 0.8, "What you open *comes first.*", "Anything remembers the files you open from it. Here: the report of 2024."],
+  [opened + 1.0, V - 0.3, "Next time, *it leads.*", "Of matches that are as good, what you opened before is listed first."],
+  [V + 0.05, menu - 0.2, "Several *at once.*", "Touch and hold one, then touch the others. Share them or delete them together."],
+  [menu + 0.05, H - 0.3, "Or copy *where they are.*", "The paths of all of them, for a message or a note."],
+  [H + 0.05, recalled - 0.1, "A star *keeps a search.*", "For good, until the star comes off."],
+  [recalled + 0.15, I - 0.3, "Searches *to come back to.*", "Saved and recent ones wait under the empty box. One touch searches again."],
+  [I + 0.1, facts - 0.2, "*You choose* the folders.", "Add some, leave some out. The reading of files and of pictures can be switched off."],
+  [facts + 0.05, F - 0.35, "Always *up to date.*", "Changes are noticed as they happen, and caught up with when the app starts."],
+  [F + 0.1, allowed + 0.1, "*Nothing* leaves the phone.", "No account, no cloud. The app has no permission to use the network."],
+  [allowed + 0.3, L - 0.3, "It reads the phone *once.*", `${many} files and folders here. After that, the index follows what changes.`],
+  [L + 0.1, S.end - 0.3, "Dark *or light.*", "As the phone is set. On Android 12 and later, in the colours of your wallpaper."],
+];
+
+// Yellow frames around things on the screen: [from, to, where, label,
+// which of the two frames, where the label goes]. `where` is the name of a
+// place or its measures in dots of the pictures.
+// The whole line of a place, and the lines from one place to the end of
+// another with what is written under it.
+const line = (place, inset = 10) => { const [, y, , h] = film.places[place]; return [inset, y, film.width - 2 * inset, h]; };
+const lines = (from, to, under, inset = 10) => {
+  const [, y] = film.places[from], [, ty, , th] = film.places[to];
+  return [inset, y, film.width - 2 * inset, ty + th + under - y];
+};
+const marks = [
+  [lisbonTyped + 1.8, T - 0.4, "in-name", "in the name", 1, "right"],
+  [lisbonTyped + 2.3, T - 0.4, "in-text", "inside the file", 2, "below"],
+  [mistakeTyped + 0.5, meant - 0.45, "mistake-said", "", 1],
+  [meantTyped + 0.5, taken + 0.05, "meant-touch", "", 2, "", -6],
+  [opened - 0.9, opened + 0.75, "rank-open", "opened", 1, "right"],
+  [againTyped + 0.5, V - 0.4, "again-first", "first now", 2, "right"],
+  [third + 0.6, menu - 0.3, across("chosen-share", "chosen-delete"), "for all three", 1, "below", -4],
+  [recalled + 0.6, again - 0.2, "recall-saved", "kept", 2, "right"],
+  [swiped + 1.1, facts - 0.25, lines("folders-inside", "folders-pictures", 130), "", 1, "", 0],
+  [facts + 0.6, F - 0.75, line("facts-changes", 44), "", 2],
+  [F + 1.3, allowed - 0.1, "access-private", "", 1],
+  [allowed + 1.2, indexed - 0.05, line("start-count"), "shown faster than it was", 1, "below"],
+  [indexed + 0.15, L - 0.4, line("start-count"), "", 2],
+];
+
+// The kinds of documents that are read, shown while the first are found.
+for (const kind of ["PDF", "Word", "Excel", "PowerPoint", "OpenDocument", "RTF", "EPUB", "HTML", "plain text", "source code"]) {
+  const chip = document.createElement("div");
+  chip.className = "chip";
+  chip.textContent = kind;
+  $("chips").appendChild(chip);
+}
+const chips = [...$("chips").children];
+const chipsShown = [lisbonTyped + 2.6, T - 0.35];
+// Where a picture beside the phone has its middle.
+const HOME = [306, 524];
+
+// The pictures that were found, beside the phone: [the card, from, to,
+// the picture, its width and height on the film, how much of its height
+// is shown, the words in it (in parts of its width and height), the place
+// on the phone that it comes from].
+const cards = [
+  [$("card1"), photoTyped + 0.75, chat - 0.4, film.found.photo, 264, 352, 1, [0.262, 0.358, 0.3, 0.054], "photo-row"],
+  [$("card2"), chatTyped + 0.75, M - 0.45, film.found.chat, 264, 352, 0.615, [0.03, 0.228, 0.735, 0.092], "chat-row"],
+];
+for (const [card, , , found, wide, high] of cards) {
+  if (!found) continue;
+  card.querySelector("img").src = found.src;
+  card.style.width = wide + "px";
+  card.style.height = high + "px";
+}
+
+// Moments at which the picture changes with a bang: light, and lines that
+// rush past.
+const bangs = [S.instant, S.text, S.photos, S.mistakes, S.kinds, S.power, S.options, S.rank, S.several, S.searches,
+  S.first, S.index, S.light, S.end];
+const streaks = [];
+for (let i = 0; i < 26; i++) {
+  const streak = document.createElement("div");
+  streak.className = "streak" + (i % 5 === 0 ? " gold" : "");
+  $("streaks").appendChild(streak);
+  // (Numbers that look scattered, and are the same every time.)
+  const r = (n) => { const x = Math.sin((i + 1) * 12.9898 * n) * 43758.5453; return x - Math.floor(x); };
+  streaks.push({ el: streak, y: 30 + r(1) * 660, w: 160 + r(2) * 420, late: r(3) * 0.25, fast: 0.8 + r(4) * 0.7 });
+}
+
+function words(title) {
+  return title.split(/(\*[^*]+\*|_[^_]+_)/).filter(Boolean).flatMap((part) => {
+    const kind = part[0] === "*" ? "hot" : part[0] === "_" ? "cool" : "";
+    const text = kind ? part.slice(1, -1) : part;
+    return text.split(/(?<= )/).map((word) => [word, kind]);
+  });
+}
+let captionShown = -1;
+function caption(t) {
+  const index = captions.findIndex(([from, to]) => t >= from && t < to);
+  const box = $("caption");
+  if (index < 0) { box.style.opacity = 0; captionShown = -1; return; }
+  const [from, to, title, below] = captions[index];
+  if (index !== captionShown) {
+    captionShown = index;
+    box.querySelector("h1").innerHTML = words(title)
+      .map(([word, kind]) => `<span${kind ? ` class=${kind}` : ""}>${word}</span>`).join("");
+    box.querySelector("p").textContent = below;
+  }
+  box.style.opacity = move(t, to - 0.25, to, 1, 0);
+  [...box.querySelectorAll("h1 span")].forEach((word, n) => {
+    const start = from + n * 0.055;
+    word.style.opacity = move(t, start, start + 0.25, 0, 1, ease.out);
+    word.style.transform = `translateY(${move(t, start, start + 0.45, 34, 0, ease.back)}px)`;
+  });
+  const line = box.querySelector("p");
+  line.style.opacity = move(t, from + 0.35, from + 0.7, 0, 1, ease.out);
+  line.style.transform = `translateX(${move(t, from + 0.35, from + 0.8, -24, 0, ease.out)}px)`;
+}
+
+// Is a colour ("#131318") a light one?
+const light = (colour) => {
+  const [r, g, b] = [1, 3, 5].map((n) => parseInt(colour.slice(n, n + 2), 16));
+  return 0.299 * r + 0.587 * g + 0.114 * b > 140;
+};
+function show(name) {
+  let seen = null;
+  for (const [key, picture] of Object.entries(shots)) {
+    const on = key === name;
+    picture.style.visibility = on ? "visible" : "hidden";
+    if (on) seen = picture;
+  }
+  // The bars of the system go on in the colours of the app, as they do
+  // under an app that draws from edge to edge.
+  const { top, bottom } = film.pictures[name];
+  $("status").style.background = top;
+  $("status").style.color = light(top) ? "#1b1b21" : "#f1eff7";
+  $("gesture").style.background = bottom;
+  $("gesture").firstElementChild.style.background = light(bottom) ? "rgba(27,27,33,.8)" : "rgba(241,239,247,.85)";
+  return seen;
+}
+
+// Everything, at the time t (seconds). Answers once the pictures that are
+// to be seen are ready to be drawn.
+window.seek = async function (t) {
+  // The light behind everything stands still: a gradient that drifts has
+  // to be written again with every picture, in patches that show, and one
+  // that rests is written once.
+  const d = 3.4;
+  $("glow1").style.transform = `translate(${-380 + 90 * Math.sin(d * 0.31)}px, ${-520 + 60 * Math.cos(d * 0.27)}px)`;
+  $("glow2").style.transform = `translate(${560 + 110 * Math.cos(d * 0.23)}px, ${60 + 70 * Math.sin(d * 0.29)}px)`;
+  $("glow3").style.transform = `translate(${240 + 260 * Math.sin(d * 0.19 + 1)}px, ${180 + 90 * Math.cos(d * 0.21)}px)`;
+
+  // The beginning: the icon, the name, what it is for.
+  const strike = assemble(introIcon, t, 0.25);
+  const away = move(t, 3.45, 4.05, 0, 1, ease.in);
+  $("intro").style.opacity = 1 - away;
+  $("intro").style.transform = `scale(${1 + away * 0.25})`;
+  $("intro").style.visibility = t < 4.1 ? "visible" : "hidden";
+  introName.forEach((letter, n) => {
+    const start = 1.25 + n * 0.045;
+    letter.style.opacity = move(t, start, start + 0.2, 0, 1, ease.out);
+    letter.style.transform = `translateY(${move(t, start, start + 0.55, 70, 0, ease.back)}px)`;
+  });
+  $("introdroid").style.opacity = move(t, 1.75, 1.95, 0, 1, ease.out);
+  $("introdroid").style.transform = `scale(${move(t, 1.75, 2.25, 0.5, 1, ease.back)})`;
+  introLine.forEach((part, n) => {
+    const start = 2.15 + n * 0.22;
+    part.style.opacity = move(t, start, start + 0.3, 0, 1, ease.out);
+    part.style.transform = `translateY(${move(t, start, start + 0.4, 22, 0, ease.out)}px)`;
+  });
+
+  // The phone.
+  const [x, y, scale] = along(t, camera);
+  const enter = move(t, S.instant - 0.15, S.instant + 0.95, 0, 1, ease.out);
+  const leave = move(t, S.end - 0.35, S.end + 0.2, 0, 1, ease.in);
+  $("cam").style.transform = `translate(${x}px, ${y + (1 - enter) * 620 + leave * 560}px) scale(${scale})`;
+  $("cam").style.opacity = Math.min(move(t, S.instant - 0.15, S.instant + 0.35, 0, 1), 1 - leave);
+  $("cam").style.visibility = t > S.instant - 0.2 && t < S.end + 0.25 ? "visible" : "hidden";
+  const lean = (1 - enter) + leave * 0.6;
+  // A little life while it is looked at whole.
+  const sway = Math.sin(t * 0.9) * 2.2 * (1 - clamp((scale - 0.7) / 0.3));
+  $("tilt").style.transform = `perspective(2200px) rotateX(${lean * 24}deg) rotateY(${lean * -26 + sway}deg)`;
+  const seen = [show(current(reel, t))];
+
+  for (const [from, to, place, label, which, side, grown = 5] of marks) {
+    const mark = $("mark" + which), tag = $("tag" + which);
+    if (t < from - 0.05 || t > to + 0.3) continue;
+    const [mx, my, mw, mh] = where(place);
+    const on = shown(t, from, from + 0.35, to, to + 0.25);
+    const grow = move(t, from, from + 0.45, 14, 0, ease.out) + grown;
+    Object.assign(mark.style, { left: mx - grow + "px", top: my - grow + "px",
+      width: mw + 2 * grow + "px", height: mh + 2 * grow + "px", opacity: on });
+    const slide = move(t, from + 0.1, from + 0.5, -14, 0, ease.out);
+    tag.textContent = label;
+    tag.style.opacity = label ? on : 0;
+    if (side === "below") {
+      Object.assign(tag.style, { left: "auto", right: 411 - (mx + mw + grown) + "px", top: my + mh + grown + 9 + "px",
+        transform: `translateY(${slide}px)` });
+    } else {
+      Object.assign(tag.style, { right: "auto", left: mx + mw + grown + 10 + "px", top: my + mh / 2 - 12 + "px",
+        transform: `translateX(${slide}px)` });
+    }
+  }
+  for (const which of [1, 2]) {
+    if (!marks.some(([from, to, , , w]) => w === which && t >= from - 0.05 && t <= to + 0.3)) {
+      $("mark" + which).style.opacity = 0;
+      $("tag" + which).style.opacity = 0;
+    }
+  }
+
+  // The finger: down a moment before the touch, up after it; a ring where
+  // it touched. A touch that stays, stays; one that swipes, moves.
+  const finger = $("finger"), ripple = $("ripple");
+  finger.style.opacity = ripple.style.opacity = 0;
+  const touch = touches.find(({ at, held, takes = 0 }) => t >= at - 0.45 && t <= at + held + takes + 0.5);
+  if (touch) {
+    const { at, place, held, to, takes = 0 } = touch;
+    const [px, py, pw, ph] = where(place);
+    let fx = px + pw / 2, fy = py + ph / 2;
+    if (to) {
+      const [qx, qy] = where(to);
+      const k = move(t, at, at + takes, 0, 1, ease.both);
+      fx += (qx - fx) * k;
+      fy += (qy - fy) * k;
+    }
+    const up = at + held + takes;
+    finger.style.opacity = shown(t, at - 0.4, at - 0.18, up + 0.1, up + 0.32);
+    const press = move(t, at - 0.4, at, 1.55, 0.86, ease.out) + move(t, up, up + 0.3, 0, 0.3, ease.out);
+    finger.style.transform = `translate(${fx}px, ${fy}px) scale(${press})`;
+    const ring = held ? move(t, at, up, 0, 1, ease.linear) : move(t, at, at + 0.4, 0, 1, ease.out);
+    ripple.style.opacity = t < at || to ? 0 : held
+      ? Math.min(1, ring * 3) * (1 - move(t, up, up + 0.3, 0, 1))
+      : 0.9 * (1 - ring);
+    ripple.style.transform = `translate(${fx}px, ${fy}px) scale(${held ? 1 + ring * 0.75 + move(t, up, up + 0.3, 0, 0.6, ease.out) : 1 + ring * 1.5})`;
+  }
+
+  // The kinds of documents.
+  chips.forEach((chip, n) => {
+    const from = chipsShown[0] + n * 0.09;
+    chip.style.opacity = shown(t, from, from + 0.3, chipsShown[1], chipsShown[1] + 0.25);
+    chip.style.transform = `translateY(${move(t, from, from + 0.5, 26, 0, ease.back)}px)`;
+  });
+
+  // A picture that was found comes out of its line on the phone.
+  for (const [card, from, to, found, wide, high, part, said, place] of cards) {
+    const on = found ? shown(t, from, from + 0.3, to, to + 0.3) : 0;
+    card.style.visibility = on > 0 ? "visible" : "hidden";
+    if (on <= 0) continue;
+    const [px, py, pw, ph] = where(place);
+    const start = [x + (12 + px + pw / 2) * scale, y + (42 + py + ph / 2) * scale];
+    const k = move(t, from, from + 0.7, 0, 1, ease.out);
+    const size = move(t, from, from + 0.75, 0.12, 1, ease.back);
+    const gone = move(t, to, to + 0.3, 0, 1, ease.in);
+    card.style.opacity = on;
+    card.style.transform = `translate(${start[0] + (HOME[0] - start[0]) * k - wide / 2}px, ${start[1] + (HOME[1] - start[1]) * k - high / 2 + gone * 40}px) scale(${size}) rotate(${-3 * k}deg)`;
+    const picture = card.querySelector("img");
+    const whole = high / part;
+    picture.style.height = whole + "px";
+    picture.style.objectFit = "cover";
+    const mark = card.querySelector(".mark");
+    const lit = move(t, from + 0.9, from + 1.25, 0, 1, ease.out);
+    const grow = move(t, from + 0.9, from + 1.35, 12, 0, ease.out) + 3;
+    Object.assign(mark.style, { left: said[0] * wide - grow + "px", top: said[1] * whole - grow + "px",
+      width: said[2] * wide + 2 * grow + "px", height: said[3] * whole + 2 * grow + "px", opacity: lit });
+  }
+
+  // Words, and the name in the corner.
+  caption(t);
+  $("brand").style.opacity = shown(t, S.instant + 0.4, S.instant + 1.0, S.end - 0.3, S.end);
+
+  // The end.
+  const endStrike = assemble(outroIcon, t, S.end + 0.15);
+  $("outro").style.visibility = t >= S.end ? "visible" : "hidden";
+  outroName.forEach((letter, n) => {
+    const start = S.end + 0.95 + n * 0.04;
+    letter.style.opacity = move(t, start, start + 0.2, 0, 1, ease.out);
+    letter.style.transform = `translateY(${move(t, start, start + 0.55, 70, 0, ease.back)}px)`;
+  });
+  $("outrodroid").style.opacity = move(t, S.end + 1.45, S.end + 1.65, 0, 1, ease.out);
+  $("outrodroid").style.transform = `scale(${move(t, S.end + 1.45, S.end + 1.95, 0.5, 1, ease.back)})`;
+  [...$("points").children].forEach((point, n) => {
+    const start = S.end + 1.95 + n * 0.16;
+    point.style.opacity = move(t, start, start + 0.25, 0, 1, ease.out);
+    point.style.transform = `translateY(${move(t, start, start + 0.5, 30, 0, ease.back)}px) scale(${move(t, start, start + 0.5, 0.8, 1, ease.back)})`;
+  });
+  $("where").style.opacity = move(t, S.end + 2.75, S.end + 3.25, 0, 1, ease.out);
+  $("veil").style.opacity = move(t, LENGTH - 0.45, LENGTH - 0.05, 0, 1);
+
+  // Light: where the bolts strike, and a little at every change of scene.
+  let glare = 0;
+  for (const time of [strike, endStrike]) glare = Math.max(glare, t >= time ? 0.9 * Math.exp(-(t - time) * 5.5) : 0);
+  for (const time of bangs) glare = Math.max(glare, 0.22 * Math.exp(-Math.abs(t - time) * 9));
+  $("flash").style.opacity = glare;
+  // Lines that rush past at every change of scene.
+  for (const streak of streaks) {
+    let on = 0, place = 0;
+    for (const time of [strike - 0.55, ...bangs.map((bang) => bang - 0.3), endStrike - 0.55]) {
+      const k = (t - time - streak.late) / (0.75 / streak.fast);
+      if (k > 0 && k < 1) { on = Math.sin(k * Math.PI); place = k; }
+    }
+    streak.el.style.opacity = on * 0.8;
+    streak.el.style.width = streak.w + "px";
+    streak.el.style.transform = `translate(${-streak.w + place * (1280 + 2 * streak.w)}px, ${streak.y}px)`;
+  }
+
+  const drawn = [...seen, ...cards.map(([card]) => card.querySelector("img")).filter((picture) => picture.src)];
+  await Promise.all(drawn.filter(Boolean).map((picture) => picture.decode().catch(() => {})));
+  await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+};
+window.filmLength = LENGTH;
+window.scenes = S;
+window.seek(Number(new URLSearchParams(location.search).get("t") || 0));
+</script>
