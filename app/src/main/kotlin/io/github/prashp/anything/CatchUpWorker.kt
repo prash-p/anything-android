@@ -23,7 +23,10 @@ class CatchUpWorker(context: Context, parameters: WorkerParameters) : Worker(con
             // itself; one that was open all along is asked to.
             val wasOpen = app.isOpen
             val engine = app.engine()
-            if (wasOpen) engine.rescan()
+            if (wasOpen) {
+                engine.rescan()
+                app.emptyOldFromBin()
+            }
             // Android gives such work ten minutes. What is not read by
             // then is read the next time, or when the app is opened.
             engine.waitIdle(MAX_MILLIS)

@@ -3,19 +3,27 @@ package io.github.prashp.anything
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import io.github.prashp.anything.engine.BinItem
 import io.github.prashp.anything.engine.Correction
 import io.github.prashp.anything.engine.Engine
 import io.github.prashp.anything.engine.EngineStatus
+import io.github.prashp.anything.engine.Filter
 import io.github.prashp.anything.engine.IndexSettings
+import io.github.prashp.anything.engine.MovePlan
+import io.github.prashp.anything.engine.MoveProgress
 import io.github.prashp.anything.engine.Preview
 import io.github.prashp.anything.engine.SearchMode
 import io.github.prashp.anything.engine.SearchRequest
 import io.github.prashp.anything.engine.SearchResult
 import io.github.prashp.anything.engine.SortKey
 import io.github.prashp.anything.engine.Suggestion
+import io.github.prashp.anything.engine.TakenAnswer
+import io.github.prashp.anything.ui.PageImage
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -26,18 +34,9 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-
-/** A kind of file to narrow a search down to: the chips under the search box. */
-enum class Kind(val label: Int, val filter: String) {
-    ALL(R.string.kind_all, ""),
-    DOCUMENTS(R.string.kind_documents, "type:document"),
-    IMAGES(R.string.kind_images, "type:image"),
-    AUDIO(R.string.kind_audio, "type:audio"),
-    VIDEO(R.string.kind_video, "type:video"),
-    ARCHIVES(R.string.kind_archives, "type:archive"),
-    FOLDERS(R.string.kind_folders, "folder:"),
-}
 
 /** The order of the results. */
 enum class Order(val label: Int, val key: SortKey, val reverse: Boolean) {
@@ -63,6 +62,14 @@ data class Results(
     val complete: Boolean get() = rows.size >= total
 }
 
+/** Something that was done with files and can be taken back, for a while. */
+data class Undo(
+    /** What was done, for the user. */
+    val said: String,
+    /** What was deleted: which things in the bin. Empty: it was a move. */
+    val binned: List<String> = emptyList(),
+)
+
 data class SearchUiState(
     /** The user has allowed the files to be read. */
     val access: Boolean = false,
@@ -73,7 +80,11 @@ data class SearchUiState(
     val query: String = "",
     /** Another number whenever [query] was set by something else than typing: the box takes it over. */
     val queryVersion: Int = 0,
-    val kind: Kind = Kind.ALL,
+    /** The search box is to be typed into: put the cursor there. */
+    val typeOn: Boolean = false,
+    /** The filters to choose from, and the name of the one that is chosen. Empty: none. */
+    val filters: List<Filter> = emptyList(),
+    val filter: String = "",
     val order: Order = Order.RELEVANCE,
     /** Where words are looked for: names and text, names, or text. */
     val mode: SearchMode = SearchMode.ALL,
@@ -92,13 +103,22 @@ data class SearchUiState(
     val recent: List<KeptSearch> = emptyList(),
     /** The results that are selected, in the order they were. Not empty: the screen is for choosing. */
     val selected: Map<Long, SearchResult> = emptyMap(),
-    /** The result whose text is shown, and the text once it is there. */
+    /** The result that is looked at: as pages or as text, and the text once it is there. */
     val previewOf: SearchResult? = null,
+    val asPages: Boolean = false,
     val preview: Preview? = null,
+    /** A move that names in the folder are in the way of: what is to be done about them? */
+    val asksAbout: MovePlan? = null,
+    /** How far the move that is under way has come. */
+    val moving: MoveProgress? = null,
+    /** What was done last and can be taken back. */
+    val undo: Undo? = null,
+    /** What is in the bin. Null until it has been looked at. */
+    val bin: List<BinItem>? = null,
 ) {
     /** The search on the screen as one to come back to. */
     val kept: KeptSearch
-        get() = KeptSearch(query.trim(), mode, matchCase, wholeWord, regex, kind)
+        get() = KeptSearch(query.trim(), mode, matchCase, wholeWord, regex, filter)
 
     val isSaved: Boolean get() = kept in saved
 
@@ -117,6 +137,13 @@ class SearchViewModel(application: Application) : AndroidViewModel(application) 
 
     private var engine: Engine? = null
     private val searches = Searches(File(app.filesDir, "searches.json"))
+    private val reports = Reports(app.resources)
+
+    /** Takes the offer to undo something back after a while. */
+    private var offering: Job? = null
+
+    /** The pages of a document are drawn one after the other: only the one that is waited for still. */
+    private val drawing = Mutex()
 
     /** Counts the searches: an answer to another one than the last is dropped. */
     private var asked = 0
@@ -150,6 +177,8 @@ class SearchViewModel(application: Application) : AndroidViewModel(application) 
                 engine = it
                 _state.update { state -> state.copy(ready = true) }
                 refreshSettings()
+                val filters = withContext(Dispatchers.IO) { runCatching { it.filters() }.getOrDefault(emptyList()) }
+                _state.update { state -> state.copy(filters = filters) }
                 search()
                 quietly { CatchUpWorker.schedule(app) }
             }.onFailure { error ->
@@ -175,6 +204,9 @@ class SearchViewModel(application: Application) : AndroidViewModel(application) 
 
     /** Come back to a search, as it was meant. */
     fun comeBackTo(search: KeptSearch) {
+        // Its filter may have been removed since: then without, and that is said.
+        val filter = _state.value.filters.find { it.name == search.filter }?.name.orEmpty()
+        if (filter != search.filter) _messages.tryEmit(app.getString(R.string.filter_gone, search.filter))
         _state.update {
             it.copy(
                 query = search.text,
@@ -183,18 +215,63 @@ class SearchViewModel(application: Application) : AndroidViewModel(application) 
                 matchCase = search.matchCase,
                 wholeWord = search.wholeWord,
                 regex = search.regex,
-                kind = search.kind,
+                filter = filter,
             )
         }
         search()
     }
 
-    fun setKind(kind: Kind) = change { it.copy(kind = kind) }
+    fun setFilter(name: String) = change { it.copy(filter = name) }
     fun setOrder(order: Order) = change { it.copy(order = order) }
     fun setMode(mode: SearchMode) = change { it.copy(mode = mode) }
     fun setMatchCase(on: Boolean) = change { it.copy(matchCase = on) }
     fun setWholeWord(on: Boolean) = change { it.copy(wholeWord = on) }
     fun setRegex(on: Boolean) = change { it.copy(regex = on) }
+
+    /**
+     * Look only in this folder, or in the one a file is in: that is put
+     * into the search box, ready for more to be typed after it.
+     */
+    fun searchInFolder(result: SearchResult) {
+        val folder = if (result.isDir) result.path else result.dir
+        val search = runCatching { Engine.searchIn(folder) }.getOrNull()
+        if (search == null) {
+            _messages.tryEmit(app.getString(R.string.cannot_search_in, Storage.displayPath(folder)))
+            return
+        }
+        // Where to look is said in the search language, which a regular expression is not.
+        change {
+            it.copy(query = search, queryVersion = it.queryVersion + 1, regex = false, typeOn = true, selected = emptyMap())
+        }
+    }
+
+    /** The cursor is in the search box. */
+    fun typing() = _state.update { it.copy(typeOn = false) }
+
+    // ---- Filters ----------------------------------------------------------
+
+    /** Keep this list of filters. [renamed]: one of them was called something else before, and is this now. */
+    fun setFilters(filters: List<Filter>, renamed: Pair<String, String>? = null) {
+        val engine = engine ?: return
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { runCatching { engine.setFilters(filters) } }
+                .onSuccess { kept ->
+                    renamed?.let { (from, to) -> searches.renameFilter(from, to) }
+                    val before = request(_state.value)
+                    _state.update { state ->
+                        val chosen = if (state.filter == renamed?.first) renamed.second else state.filter
+                        state.copy(
+                            filters = kept,
+                            filter = kept.find { it.name == chosen }?.name.orEmpty(),
+                            saved = searches.saved,
+                            recent = searches.recent,
+                        )
+                    }
+                    if (request(_state.value) != before) search()
+                }
+                .onFailure { _messages.tryEmit(it.message ?: it.toString()) }
+        }
+    }
 
     private fun change(how: (SearchUiState) -> SearchUiState) {
         _state.update(how)
@@ -207,7 +284,7 @@ class SearchViewModel(application: Application) : AndroidViewModel(application) 
         val order = if (state.query.isBlank() && state.order == Order.RELEVANCE) Order.NEWEST else state.order
         return SearchRequest(
             text = state.query,
-            filter = state.kind.filter,
+            filter = state.filters.find { it.name == state.filter }?.search.orEmpty(),
             mode = state.mode,
             matchCase = state.matchCase,
             wholeWord = state.wholeWord,
@@ -435,29 +512,167 @@ class SearchViewModel(application: Application) : AndroidViewModel(application) 
         _state.update { state -> state.copy(selected = state.results?.rows.orEmpty().associateBy { it.id }) }
     }
 
-    /**
-     * Delete the selected files, for good: Android has no bin that takes
-     * every kind of file. Folders are left alone.
-     */
+    // ---- Moving and deleting ----------------------------------------------
+
+    /** Put the selected files and folders into the bin. */
     fun deleteSelected() {
         val engine = engine ?: return
-        val files = _state.value.selected.values.filter { !it.isDir }
+        val paths = _state.value.selected.values.map { it.path }
         clearSelection()
-        if (files.isEmpty()) return
-        viewModelScope.launch {
-            val deleted = withContext(Dispatchers.IO) {
-                val gone = files.filter { runCatching { File(it.path).delete() }.getOrDefault(false) }
-                quietly { engine.pathsChanged(gone.map { it.path }) }
-                gone
+        if (paths.isEmpty()) return
+        app.scope.launch {
+            val report = withContext(Dispatchers.IO) {
+                runCatching { engine.delete(paths, Storage.volumePaths(app)) }
             }
-            val failed = files.size - deleted.size
-            _messages.tryEmit(
-                if (failed == 0) {
-                    app.resources.getQuantityString(R.plurals.deleted, deleted.size, deleted.size)
-                } else {
-                    app.resources.getQuantityString(R.plurals.not_deleted, failed, failed)
-                },
-            )
+            report.onSuccess { said(reports.deleted(it), it.done.map { (_, id) -> id }) }
+                .onFailure { _messages.tryEmit(it.message ?: it.toString()) }
+        }
+    }
+
+    /**
+     * Move files and folders into [folder]. Where names are taken there,
+     * nothing is done until the user has said what about them
+     * ([answerMove]).
+     */
+    fun move(results: List<SearchResult>, folder: String) {
+        val engine = engine ?: return
+        clearSelection()
+        app.scope.launch {
+            withContext(Dispatchers.IO) { runCatching { engine.planMove(results.map { it.path }, folder) } }
+                .onSuccess { plan ->
+                    when {
+                        plan.count == 0 -> _messages.tryEmit(reports.nothingToMove(plan))
+                        plan.taken.isNotEmpty() -> _state.update { it.copy(asksAbout = plan) }
+                        else -> carryOut(engine, TakenAnswer.SKIP)
+                    }
+                }
+                .onFailure { _messages.tryEmit(it.message ?: it.toString()) }
+        }
+    }
+
+    /** What to do about names that are taken. Null: move nothing at all. */
+    fun answerMove(answer: TakenAnswer?) {
+        val engine = engine ?: return
+        if (_state.value.asksAbout == null) return
+        _state.update { it.copy(asksAbout = null) }
+        if (answer != null) app.scope.launch { carryOut(engine, answer) }
+    }
+
+    private suspend fun carryOut(engine: Engine, answer: TakenAnswer) {
+        watched(engine) { engine.carryOut(answer, Storage.volumePaths(app)) }
+            .onSuccess { report ->
+                val text = reports.moved(report)
+                if (report.moved > 0) offerUndo(Undo(text)) else _messages.tryEmit(text)
+            }
+            .onFailure { _messages.tryEmit(it.message ?: it.toString()) }
+    }
+
+    /** Do something that moves files, and show how far it has come meanwhile. */
+    private suspend fun <T> watched(engine: Engine, work: () -> T): Result<T> = coroutineScope {
+        _state.update { it.copy(undo = null) }
+        val watching = launch {
+            var asked = false
+            while (true) {
+                delay(300)
+                val progress = withContext(Dispatchers.IO) { runCatching { engine.moveProgress() }.getOrNull() }
+                _state.update { it.copy(moving = progress) }
+                // To another volume everything is copied, which may take
+                // longer than the app stays on the screen.
+                if (progress?.copying == true && !asked) {
+                    asked = true
+                    IndexingService.start(app)
+                }
+            }
+        }
+        val done = withContext(Dispatchers.IO) { runCatching(work) }
+        watching.cancelAndJoin()
+        _state.update { it.copy(moving = null) }
+        done
+    }
+
+    fun stopMoving() {
+        val engine = engine ?: return
+        viewModelScope.launch(Dispatchers.IO) { quietly { engine.stopMoving() } }
+    }
+
+    /** Say what was done, with the offer to take it back if there is something to take back. */
+    private fun said(text: String, binned: List<String>) {
+        if (binned.isEmpty()) _messages.tryEmit(text) else offerUndo(Undo(text, binned))
+    }
+
+    private fun offerUndo(undo: Undo) {
+        _state.update { it.copy(undo = undo) }
+        offering?.cancel()
+        offering = viewModelScope.launch {
+            delay(UNDO_MILLIS)
+            _state.update { if (it.undo == undo) it.copy(undo = null) else it }
+        }
+    }
+
+    fun dismissUndo() = _state.update { it.copy(undo = null) }
+
+    /** Take back what was done last. */
+    fun undo() {
+        val engine = engine ?: return
+        val undo = _state.value.undo ?: return
+        dismissUndo()
+        app.scope.launch {
+            if (undo.binned.isNotEmpty()) {
+                restore(undo.binned)
+            } else {
+                watched(engine) { engine.takeBack(Storage.volumePaths(app)) }
+                    .onSuccess { report ->
+                        report ?: return@onSuccess
+                        val text = reports.movedBack(report)
+                        // What was not begun, or could not go back for now, can be taken back yet.
+                        if (report.more) offerUndo(Undo(text)) else _messages.tryEmit(text)
+                    }
+                    .onFailure { _messages.tryEmit(it.message ?: it.toString()) }
+            }
+        }
+    }
+
+    // ---- The bin ------------------------------------------------------------
+
+    /** See what is in the bin. */
+    fun lookIntoBin() {
+        viewModelScope.launch {
+            val items = withContext(Dispatchers.IO) {
+                runCatching { Engine.bin(Storage.volumePaths(app)) }.getOrDefault(emptyList())
+            }
+            _state.update { it.copy(bin = items) }
+        }
+    }
+
+    fun restoreFromBin(items: List<BinItem>) {
+        app.scope.launch {
+            restore(items.map { it.id })
+            lookIntoBin()
+        }
+    }
+
+    private suspend fun restore(ids: List<String>) {
+        val engine = engine ?: return
+        withContext(Dispatchers.IO) { runCatching { engine.restore(ids, Storage.volumePaths(app)) } }
+            .onSuccess {
+                _messages.tryEmit(reports.restored(it))
+                // What is back is no longer there to be put back.
+                _state.update { state -> if (state.undo?.binned?.any(ids::contains) == true) state.copy(undo = null) else state }
+            }
+            .onFailure { _messages.tryEmit(it.message ?: it.toString()) }
+    }
+
+    /** Delete these for good. */
+    fun deleteForGood(items: List<BinItem>) {
+        app.scope.launch {
+            val failed = withContext(Dispatchers.IO) {
+                runCatching { Engine.deleteForGood(items.map { it.id }, Storage.volumePaths(app)) }.getOrDefault(items.size)
+            }
+            if (failed > 0) _messages.tryEmit(app.resources.getQuantityString(R.plurals.not_deleted, failed, failed))
+            _state.update { state ->
+                if (state.undo?.binned?.any { id -> items.any { it.id == id } } == true) state.copy(undo = null) else state
+            }
+            lookIntoBin()
         }
     }
 
@@ -483,10 +698,21 @@ class SearchViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    /** Show the text of a result as the index has it. */
-    fun showText(result: SearchResult) {
+    /** Look at a result: as it looks where that can be drawn, else at its text. */
+    fun look(result: SearchResult) {
+        _state.update { it.copy(previewOf = result, preview = null, asPages = result.paged, selected = emptyMap()) }
+        if (!result.paged) readText(result)
+    }
+
+    /** Show the pages of what is looked at, or its text. */
+    fun lookAsPages(pages: Boolean) {
+        val result = _state.value.previewOf ?: return
+        _state.update { it.copy(asPages = pages) }
+        if (!pages && _state.value.preview == null) readText(result)
+    }
+
+    private fun readText(result: SearchResult) {
         val engine = engine ?: return
-        _state.update { it.copy(previewOf = result, preview = null, selected = emptyMap()) }
         viewModelScope.launch {
             val preview = withContext(Dispatchers.IO) { runCatching { engine.preview(result.id) }.getOrNull() }
             _state.update {
@@ -495,7 +721,18 @@ class SearchViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    fun closeText() {
+    /**
+     * Page [page] of a result, no larger than this. Whoever no longer
+     * waits for a page when its turn comes does not have it drawn.
+     */
+    suspend fun drawPage(result: SearchResult, page: Int, width: Int, height: Int): Result<PageImage> {
+        val engine = engine ?: return Result.failure(IllegalStateException())
+        return drawing.withLock {
+            withContext(Dispatchers.IO) { runCatching { PageImage.of(engine.page(result.id, page, width, height)) } }
+        }
+    }
+
+    fun closePreview() {
         _state.update { it.copy(previewOf = null, preview = null) }
     }
 
@@ -508,5 +745,8 @@ class SearchViewModel(application: Application) : AndroidViewModel(application) 
 
         /** A search that stood this long with results is one to remember. */
         const val STANDS_AFTER_MILLIS = 2500L
+
+        /** For so long what was done last can be taken back, as in the desktop program. */
+        const val UNDO_MILLIS = 2 * 60 * 1000L
     }
 }

@@ -68,6 +68,8 @@ object Storage {
         return found.filter { it.isDirectory }
     }
 
+    fun volumePaths(context: Context): List<String> = volumes(context).map { it.path }
+
     /**
      * The folders in [folder], by name; with null, the places to start
      * from. For choosing a folder to index (see `FolderPicker`).

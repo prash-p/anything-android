@@ -2,9 +2,13 @@ package io.github.prashp.anything.engine
 
 import java.io.Closeable
 import java.io.File
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.util.concurrent.locks.ReentrantReadWriteLock
 import kotlin.concurrent.read
 import kotlin.concurrent.write
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -60,12 +64,60 @@ class Engine private constructor(private var handle: Long) : Closeable {
 
     /** The app itself created, changed or deleted these: their folders are looked at again at once. */
     fun pathsChanged(paths: List<String>) =
-        call { Native.pathsChanged(it, JsonArray(paths.map(::JsonPrimitive)).toString()) }
+        call { Native.pathsChanged(it, array(paths)) }
 
     /** The text of a result with the words of the last search marked. */
     fun preview(id: Long, maxBytes: Int = 512 * 1024): Preview? =
         call { Native.preview(it, id, maxBytes) }
             ?.let { json.decodeFromString(Preview.serializer(), it) }
+
+    /**
+     * Page [page] (counted from 0) of a result as it looks, no wider and
+     * no higher than this, with the places that show a match of the last
+     * search. One page is drawn at a time.
+     */
+    fun page(id: Long, page: Int, maxWidth: Int, maxHeight: Int): DrawnPage {
+        val bytes = call { Native.page(it, id, page, maxWidth, maxHeight) }
+        val said = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).getInt()
+        val info = json.decodeFromString(PageInfo.serializer(), String(bytes, 4, said, Charsets.UTF_8))
+        return DrawnPage(info, ByteBuffer.wrap(bytes, 4 + said, bytes.size - 4 - said).slice())
+    }
+
+    /** The filters, in the order they are listed. */
+    fun filters(): List<Filter> = json.decodeFromString(filterList, call { Native.filters(it) })
+
+    /** Keep these filters. Returns them as they are kept: every name once, and with what is wrong with them. */
+    fun setFilters(filters: List<Filter>): List<Filter> =
+        json.decodeFromString(filterList, call { Native.setFilters(it, json.encodeToString(filterList, filters)) })
+
+    // ---- Moving and deleting ----------------------------------------------
+
+    /** What moving these into [folder] would do. Nothing is done yet: see [carryOut]. */
+    fun planMove(paths: List<String>, folder: String): MovePlan =
+        json.decodeFromString(MovePlan.serializer(), call { Native.planMove(it, array(paths), folder) })
+
+    /** Make the move that was planned last. [volumes] are the places that have a bin. */
+    fun carryOut(answer: TakenAnswer, volumes: List<String>): MoveReport =
+        json.decodeFromString(MoveReport.serializer(), call { Native.carryOut(it, answer.word, array(volumes)) })
+
+    /** How far the move that is under way has come. Null when there is none. */
+    fun moveProgress(): MoveProgress? =
+        call { Native.moveProgress(it) }?.let { json.decodeFromString(MoveProgress.serializer(), it) }
+
+    /** Begin no more of the move that is under way. */
+    fun stopMoving() = call { Native.stopMoving(it) }
+
+    /** Move everything that was moved last to where it was. Null when there is nothing to take back. */
+    fun takeBack(volumes: List<String>): BackReport? =
+        call { Native.takeBack(it, array(volumes)) }?.let { json.decodeFromString(BackReport.serializer(), it) }
+
+    /** Put files and folders into the bin. */
+    fun delete(paths: List<String>, volumes: List<String>): BinReport =
+        json.decodeFromString(BinReport.serializer(), call { Native.delete(it, array(paths), array(volumes)) })
+
+    /** Put what is in the bin back to where it was. */
+    fun restore(ids: List<String>, volumes: List<String>): BinReport =
+        json.decodeFromString(BinReport.serializer(), call { Native.restore(it, array(ids), array(volumes)) })
 
     fun status(): EngineStatus =
         json.decodeFromString(EngineStatus.serializer(), call { Native.status(it) })
@@ -161,16 +213,56 @@ class Engine private constructor(private var handle: Long) : Closeable {
             ignoreUnknownKeys = true
             encodeDefaults = true
         }
+        private val filterList = ListSerializer(Filter.serializer())
+
+        private fun array(strings: List<String>): String = JsonArray(strings.map(::JsonPrimitive)).toString()
+
+        /** The filters a new installation has. */
+        fun standardFilters(): List<Filter> = json.decodeFromString(filterList, Native.standardFilters())
+
+        /** What the search language does not understand of a search that is to be a filter. */
+        fun filterProblems(search: String): List<String> =
+            json.decodeFromString(ListSerializer(String.serializer()), Native.filterProblems(search))
+
+        /** The beginning of a search for what is in [folder], or null when its name cannot be written in one. */
+        fun searchIn(folder: String): String? = Native.searchIn(folder)
+
+        /** What is in the bins of these volumes, what was deleted last first. */
+        fun bin(volumes: List<String>): List<BinItem> =
+            json.decodeFromString(ListSerializer(BinItem.serializer()), Native.bin(array(volumes)))
+
+        /** Delete what is in the bin for good. Returns how many could not be deleted. */
+        fun deleteForGood(ids: List<String>, volumes: List<String>): Int =
+            Native.deleteForGood(array(ids), array(volumes))
+
+        /** Delete for good what has been in the bin for [BIN_DAYS]. */
+        fun expireBin(volumes: List<String>): Int = Native.expireBin(array(volumes))
+
+        /** How long something stays in the bin (`trash::DAYS` of the native library). */
+        const val BIN_DAYS = 30
 
         /**
          * Open the index kept in [dataDir], making it if there is none.
          * With a [reader], the text of scanned documents and of pictures
          * is read as well; without, they are found by their names.
+         *
+         * [worker] is the program that documents are read in, so that one
+         * that breaks it does this process no harm. Without it, or where
+         * it does not run, they are read in this process
+         * ([EngineStatus.readsApart] says which it is).
          */
-        fun open(dataDir: File, reader: PageReader? = null): Engine {
+        fun open(dataDir: File, reader: PageReader? = null, worker: File? = null): Engine {
             dataDir.mkdirs()
             return try {
-                Engine(Native.open(dataDir.absolutePath, reader, reader?.name, reader?.languages?.joinToString(",")))
+                Engine(
+                    Native.open(
+                        dataDir.absolutePath,
+                        reader,
+                        reader?.name,
+                        reader?.languages?.joinToString(","),
+                        worker?.absolutePath,
+                    ),
+                )
             } catch (e: RuntimeException) {
                 throw EngineException(e.message?.removePrefix("Rust error: ") ?: "cannot open the index", e)
             }

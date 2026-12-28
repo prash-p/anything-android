@@ -85,6 +85,15 @@ android {
         buildConfig = true
     }
 
+    packaging {
+        jniLibs {
+            // The program that documents are read in is run from where the
+            // libraries of the app are put: they have to be files of their
+            // own there, and not only parts of the APK.
+            useLegacyPackaging = true
+        }
+    }
+
     testOptions {
         unitTests.isReturnDefaultValues = true
         unitTests.isIncludeAndroidResources = true
@@ -125,10 +134,15 @@ dependencies {
 
 val nativeDir = rootProject.layout.projectDirectory.dir("native")
 val nativeSources = fileTree(nativeDir) {
-    include("src/**", "Cargo.toml", "Cargo.lock")
+    include("src/**", "fontdb/**", "Cargo.toml", "Cargo.lock")
 }
 
-/** Builds `libanything_android.so` for Android with cargo-ndk, one folder per ABI. */
+/**
+ * Builds `libanything_android.so` for Android with cargo-ndk, one folder
+ * per ABI; and next to it the program that documents are read in. That is
+ * called like a library, because Android puts nothing else where an app may
+ * run a program from.
+ */
 abstract class CargoNdkBuild : DefaultTask() {
     @get:InputFiles
     @get:PathSensitive(PathSensitivity.RELATIVE)
@@ -171,6 +185,21 @@ abstract class CargoNdkBuild : DefaultTask() {
         out.walkTopDown()
             .filter { it.isFile && it.name != "libanything_android.so" }
             .forEach { it.delete() }
+        abis.get().forEach { abi ->
+            val triple = checkNotNull(triples[abi]) { "The engine is not built for $abi" }
+            crateDir.get().file("target/$triple/release/anything-worker").asFile
+                .copyTo(out.resolve("$abi/libanything_worker.so"), overwrite = true)
+        }
+    }
+
+    private companion object {
+        /** What Rust calls each ABI. */
+        val triples = mapOf(
+            "arm64-v8a" to "aarch64-linux-android",
+            "armeabi-v7a" to "armv7-linux-androideabi",
+            "x86_64" to "x86_64-linux-android",
+            "x86" to "i686-linux-android",
+        )
     }
 }
 
@@ -208,6 +237,7 @@ val cargoHostBuild = tasks.register<Exec>("cargoHostBuild") {
 tasks.withType<Test>().configureEach {
     dependsOn(cargoHostBuild)
     systemProperty("java.library.path", nativeDir.dir("target/debug").asFile.absolutePath)
+    systemProperty("anything.worker", nativeDir.file("target/debug/anything-worker").asFile.absolutePath)
     // File names are UTF-8, also where the computer that runs the tests
     // has no locale set (the JVM would write "?" for every other letter).
     environment("LC_ALL", "C.UTF-8")

@@ -15,15 +15,25 @@ name = "anything_android"
 # rlib: what `cargo test` links the tests against.
 crate-type = ["cdylib", "rlib"]
 
+# The program that documents are read in: it loads the library and calls it.
+[[bin]]
+name = "anything-worker"
+path = "src/worker.rs"
+test = false
+
 [dependencies]
-# The engine, at the commit it was written against: 0.12.0 and what the app
-# needs that is not in a release yet (a recogniser that the app brings
-# along). To work on both at once, see "Working on the engine" in the README.
-anything-core = { git = "https://github.com/prash-p/anything", rev = "c828a1944e9e7dc5fd12282f1d804de5bbde87d5" }
+# The engine, at the commit it was written against: 0.13.1 and what the app
+# needs that is not in a release yet (a worker that is a program of its own,
+# moving files). To work on both at once, see "Working on the engine" in the
+# README.
+anything-core = { git = "https://github.com/prash-p/anything", rev = "923037252cd8ff6ad2a8eee9434e44c9b0c21937" }
 jni = "0.22"
 log = "0.4"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
 
 [target.'cfg(target_os = "android")'.dependencies]
 android_logger = "0.15"
@@ -41,3 +51,7 @@ strip = true
 # Parsers and the search engine are unusably slow unoptimised.
 [profile.dev.package."*"]
 opt-level = 2
+
+# Draws PDF pages with the fonts Android has: see fontdb/README.md.
+[patch.crates-io]
+fontdb = { path = "fontdb" }

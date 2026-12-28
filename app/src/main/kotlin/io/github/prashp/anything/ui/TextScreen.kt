@@ -87,10 +87,11 @@ fun matchPlaces(blocks: List<TextBlock>, highlights: List<List<Int>>): List<Pair
 /**
  * The text of a file as the index has it, with the words of the search
  * marked. The arrows go from one of them to the next, as F3 does in the
- * desktop program.
+ * desktop program. A PDF or a picture can be shown as it looks instead
+ * ([onShowPages], see [PagesScreen]).
  */
 @Composable
-fun TextScreen(result: SearchResult, preview: Preview?, onBack: () -> Unit) {
+fun TextScreen(result: SearchResult, preview: Preview?, onShowPages: () -> Unit = {}, onBack: () -> Unit) {
     BackHandler(onBack = onBack)
     val blocks = remember(preview) { preview?.let { textBlocks(it.text, it.highlights) }.orEmpty() }
     val matches = remember(blocks) { matchPlaces(blocks, preview?.highlights.orEmpty()) }
@@ -105,17 +106,10 @@ fun TextScreen(result: SearchResult, preview: Preview?, onBack: () -> Unit) {
                     }
                 },
                 actions = {
-                    if (matches.isNotEmpty()) {
-                        Text(
-                            text = stringResource(R.string.match_of, current + 1, matches.size),
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        IconButton(onClick = { current = (current + matches.size - 1) % matches.size }) {
-                            Icon(Icons.Up, contentDescription = stringResource(R.string.match_previous))
-                        }
-                        IconButton(onClick = { current = (current + 1) % matches.size }) {
-                            Icon(Icons.Down, contentDescription = stringResource(R.string.match_next))
+                    if (matches.isNotEmpty()) MatchSteps(current, matches.size) { current = it }
+                    if (result.paged) {
+                        IconButton(onClick = onShowPages) {
+                            Icon(Icons.Page, contentDescription = stringResource(R.string.action_show_pages))
                         }
                     }
                 },

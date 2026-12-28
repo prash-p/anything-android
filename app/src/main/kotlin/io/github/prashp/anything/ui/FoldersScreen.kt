@@ -285,6 +285,7 @@ fun FolderPicker(
     onChoose: (String) -> Unit,
     onCancel: () -> Unit,
     start: String? = null,
+    choose: Int = R.string.picker_choose,
 ) {
     val starts = remember { list(null) }
     // With one place to start from there is nothing to choose there.
@@ -331,7 +332,7 @@ fun FolderPicker(
                     TextButton(onClick = onCancel) { Text(stringResource(R.string.picker_cancel)) }
                     Spacer(Modifier.weight(1f))
                     Button(onClick = { at?.let(onChoose) }, enabled = at != null) {
-                        Text(stringResource(R.string.picker_choose))
+                        Text(stringResource(choose))
                     }
                 }
             }

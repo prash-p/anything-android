@@ -14,15 +14,17 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import io.github.prashp.anything.engine.EngineStatus
+import io.github.prashp.anything.engine.MoveProgress
 import io.github.prashp.anything.ui.Format
 import kotlin.concurrent.thread
 
 /**
  * Keeps the app alive while it goes through the files for the first time,
- * or reads many of them: Android stops an app that is not on the screen,
- * and a full phone takes longer to index than anybody looks at it.
+ * or reads many of them, or moves files to another volume: Android stops
+ * an app that is not on the screen, and a full phone takes longer to index
+ * than anybody looks at it.
  *
- * The service does no indexing itself. The engine works on its own
+ * The service does none of it itself. The engine works on its own
  * threads; this only shows a notification that says how far it is, which
  * is what lets the process stay, and ends when the engine is done.
  */
@@ -37,7 +39,7 @@ class IndexingService : Service() {
             ServiceCompat.startForeground(
                 this,
                 NOTIFICATION,
-                notification(EngineStatus(busy = true)),
+                notification(EngineStatus(busy = true), null),
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC else 0,
             )
         } catch (_: Exception) {
@@ -58,13 +60,15 @@ class IndexingService : Service() {
         val notifications = getSystemService(NotificationManager::class.java)
         var idle = 0
         while (running && idle < IDLE_POLLS) {
-            val status = try {
-                (application as AnythingApp).engine().status()
+            val (status, moving) = try {
+                val engine = (application as AnythingApp).engine()
+                engine.status() to engine.moveProgress()
             } catch (_: Exception) {
                 break
             }
-            idle = if (status.busy) 0 else idle + 1
-            if (status.busy) quietly { notifications?.notify(NOTIFICATION, notification(status)) }
+            val busy = status.busy || moving != null
+            idle = if (busy) 0 else idle + 1
+            if (busy) quietly { notifications?.notify(NOTIFICATION, notification(status, moving)) }
             Thread.sleep(POLL_MILLIS)
         }
         running = false
@@ -83,7 +87,7 @@ class IndexingService : Service() {
         super.onDestroy()
     }
 
-    private fun notification(status: EngineStatus): Notification {
+    private fun notification(status: EngineStatus, moving: MoveProgress?): Notification {
         val manager = getSystemService(NotificationManager::class.java)
         if (manager?.getNotificationChannel(CHANNEL) == null) {
             manager?.createNotificationChannel(
@@ -98,14 +102,16 @@ class IndexingService : Service() {
         )
         val builder = NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle(getString(R.string.indexing_title))
-            .setContentText(progressText(this, status))
+            .setContentTitle(getString(if (moving != null) R.string.moving_title else R.string.indexing_title))
+            .setContentText(moving?.let { movingText(this, it) } ?: progressText(this, status))
             .setContentIntent(open)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setCategory(NotificationCompat.CATEGORY_PROGRESS)
         val total = status.contentIndexed + status.contentFailed + status.contentPending
-        if (status.scanning == null && status.contentPending > 0 && total > 0) {
+        if (moving != null) {
+            builder.setProgress(moving.total, moving.at, moving.total <= 1)
+        } else if (status.scanning == null && status.contentPending > 0 && total > 0) {
             // Pictures wait among the files that have been read: they are not counted here.
             builder.setProgress(total, total - status.contentPending, false)
         } else {
@@ -127,6 +133,14 @@ class IndexingService : Service() {
         fun start(context: Context) {
             quietly { ContextCompat.startForegroundService(context, Intent(context, IndexingService::class.java)) }
         }
+
+        /** How far a move is, in a line. */
+        fun movingText(context: Context, moving: MoveProgress): String =
+            if (moving.total > 1) {
+                context.getString(R.string.moving_of, moving.at, moving.total, moving.name)
+            } else {
+                context.getString(R.string.moving_one, moving.name)
+            }
 
         /** What the engine is doing, in a line. */
         fun progressText(context: Context, status: EngineStatus): String = when {
