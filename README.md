@@ -81,6 +81,7 @@ Rust) behind an interface written for a phone (Kotlin, Jetpack Compose).
 | Screens | drawn in tests |
 | The app as it was before the process of its own and the parts of the next row | tried on a real phone, where it works well |
 | Pages with the matches marked, search in a folder, filters of one's own, moving a file and taking that back, the bin | tried on a virtual phone (Android 14, `x86_64`), **not yet on a real one** |
+| The release build, which is made smaller and loses what nobody seems to use | tried on the virtual phone: reading, text recognition, pages, the bin |
 | Moving to a memory card, and the notification of a move that takes long | **not yet tried** on a device |
 
 What is missing, roughly in the order it should come:
