@@ -13,8 +13,18 @@ internal object Native {
         System.loadLibrary("anything_android")
     }
 
-    /** [reader] reads the text of scans and pictures, or is null; its languages are separated by commas. */
-    @JvmStatic external fun open(dataDir: String, reader: PageReader?, readerName: String?, readerLanguages: String?): Long
+    /**
+     * [reader] reads the text of scans and pictures, or is null; its
+     * languages are separated by commas. [worker] is the program that
+     * documents are read in, or null.
+     */
+    @JvmStatic external fun open(
+        dataDir: String,
+        reader: PageReader?,
+        readerName: String?,
+        readerLanguages: String?,
+        worker: String?,
+    ): Long
     @JvmStatic external fun close(handle: Long)
 
     /** A page of results, or null when a later search took its place. */
@@ -28,6 +38,34 @@ internal object Native {
 
     /** The text of a document, or null when the index has none for it. */
     @JvmStatic external fun preview(handle: Long, id: Long, maxBytes: Int): String?
+
+    /**
+     * A page as it looks: the length of what is said of it (four bytes,
+     * the lowest first), that as JSON, and the pixels, four bytes each.
+     */
+    @JvmStatic external fun page(handle: Long, id: Long, page: Int, maxWidth: Int, maxHeight: Int): ByteArray
+
+    @JvmStatic external fun filters(handle: Long): String
+    @JvmStatic external fun setFilters(handle: Long, filters: String): String
+    @JvmStatic external fun standardFilters(): String
+
+    /** What the search language does not understand of a search: a JSON array. */
+    @JvmStatic external fun filterProblems(search: String): String
+
+    /** The beginning of a search for what is in a folder, or null when its name cannot be written in one. */
+    @JvmStatic external fun searchIn(folder: String): String?
+
+    // Moving and deleting. [volumes] is a JSON array of the places that have a bin.
+    @JvmStatic external fun planMove(handle: Long, paths: String, folder: String): String
+    @JvmStatic external fun carryOut(handle: Long, answer: String, volumes: String): String
+    @JvmStatic external fun moveProgress(handle: Long): String?
+    @JvmStatic external fun stopMoving(handle: Long)
+    @JvmStatic external fun takeBack(handle: Long, volumes: String): String?
+    @JvmStatic external fun delete(handle: Long, paths: String, volumes: String): String
+    @JvmStatic external fun restore(handle: Long, ids: String, volumes: String): String
+    @JvmStatic external fun bin(volumes: String): String
+    @JvmStatic external fun deleteForGood(ids: String, volumes: String): Int
+    @JvmStatic external fun expireBin(volumes: String): Int
 
     @JvmStatic external fun status(handle: Long): String
     @JvmStatic external fun config(handle: Long): String

@@ -21,6 +21,10 @@ permissions:
 
 env:
   NDK_VERSION: 29.0.14206865
+  # Without debug information in what the tests are run with: every test
+  # program would be more than a gigabyte, and the disk full before the
+  # engine for Android is built.
+  CARGO_PROFILE_DEV_DEBUG: "0"
 
 jobs:
   release:

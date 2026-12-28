@@ -9,7 +9,7 @@
 //! preview) leave here counted in UTF-16 code units, which is how a string
 //! of the JVM counts; the engine counts bytes of UTF-8.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -17,13 +17,21 @@ use anything_core::config::{Config, DataPaths};
 use anything_core::engine::{
     Engine, EngineOptions, FileTables, OnlineFiles, Recognition, WatchStatus,
 };
-use anything_core::filetypes::Category;
+use anything_core::filetypes::{self, Category, ContentKind};
+use anything_core::filters::{self, Filter};
+use anything_core::moving::{self, Progress};
+use anything_core::pageview::{current_spot, marks, PageViewer};
 use anything_core::query::{SearchMode, SearchOptions};
 use anything_core::search::{
-    highlight_name, SearchError, SearchRequest, SearchResults, SortKey, HIT_CONTENT, HIT_NAME,
+    highlight_name, Preview, SearchError, SearchRequest, SearchResults, SortKey, HIT_CONTENT,
+    HIT_NAME,
 };
 use anything_core::table::{ContentState, EntryInfo};
+use anything_core::worker::WorkerClient;
 use serde::{Deserialize, Serialize};
+
+use crate::moves::{self, BackRow, MovedRow, Moving, PlanRow, StandRow};
+use crate::trash::{self, Bin, Outcome};
 
 /// Bytes of an excerpt shown under a result.
 const SNIPPET_BYTES: usize = 220;
@@ -31,6 +39,11 @@ const SNIPPET_BYTES: usize = 220;
 const MAX_PAGE: usize = 500;
 /// At most this many matches are marked in a preview.
 const PREVIEW_MATCHES: usize = 2000;
+/// As much of the text of a document is looked through for matches to mark
+/// on its pages: that of some thousand pages.
+const PAGED_TEXT_BYTES: usize = 8 << 20;
+/// Larger files are not drawn.
+const MAX_PAGED_BYTES: u64 = 1 << 30;
 
 /// What can go wrong, in words for a person.
 #[derive(Debug)]
@@ -125,6 +138,9 @@ pub struct ResultRow {
     pub name_highlights: Vec<Range16>,
     /// Where the words are in the text, for a result found there.
     pub excerpt: Option<Excerpt>,
+    /// It can be shown as it looks: a PDF, or a picture that the engine
+    /// can decode (see [`Session::draw_page`]).
+    pub paged: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -179,6 +195,9 @@ pub struct StatusRow {
     pub last_checked: Option<i64>,
     pub index_bytes: u64,
     pub index_error: Option<String>,
+    /// Documents are read in a process of their own, so that one that
+    /// breaks the program that reads it does the app no harm.
+    pub reads_apart: bool,
     /// Text recognition: the settings ask for it.
     pub ocr_enabled: bool,
     /// Who reads, for people: "ML Kit (Latin)". `None`: nobody can.
@@ -204,6 +223,51 @@ pub struct PreviewRow {
     pub page_starts: Vec<u32>,
 }
 
+/// What there is to say of a page that was drawn. The picture itself
+/// comes after it (see [`DrawnPage`]).
+#[derive(Debug, Serialize)]
+pub struct PageRow {
+    /// Pages of the document; 1 for most pictures.
+    pub pages: u32,
+    pub width: u32,
+    pub height: u32,
+    /// The places on the page that show a match, each with a box for
+    /// every line it is on: left, top, width and height, in
+    /// [`anything_core::ocr::UNITS`] of the page.
+    pub spots: Vec<Vec<[u16; 4]>>,
+    /// The matches of the text that are on this page: the number of each
+    /// among all, and which of `spots` shows it.
+    pub matches: Vec<(usize, usize)>,
+    /// The page that each match of the text is on, counted from 0.
+    pub match_pages: Vec<u32>,
+}
+
+/// A page of a document as it looks.
+pub struct DrawnPage {
+    pub row: PageRow,
+    /// Red, green, blue and full opacity of each pixel, rows from the top:
+    /// what a bitmap of Android is filled with.
+    pub rgba: Vec<u8>,
+}
+
+/// A filter, and what the search language does not understand of it.
+#[derive(Debug, Serialize)]
+pub struct FilterRow {
+    pub name: String,
+    pub search: String,
+    pub problems: Vec<String>,
+}
+
+impl FilterRow {
+    fn of(filter: Filter) -> FilterRow {
+        FilterRow {
+            problems: filter.problems(),
+            name: filter.name,
+            search: filter.search,
+        }
+    }
+}
+
 /// The search whose results are kept, for the next page of them.
 struct Kept {
     request: SearchRequest,
@@ -218,29 +282,57 @@ struct Searching {
     kept: Option<Kept>,
 }
 
+/// The document whose pages are being looked at: its text and the matches
+/// in it are the same for all of them.
+struct Shown {
+    id: u64,
+    results: Arc<SearchResults>,
+    preview: Option<Arc<Preview>>,
+}
+
 pub struct Session {
     engine: Engine,
     searching: Mutex<Searching>,
+    viewer: Mutex<PageViewer>,
+    shown: Mutex<Option<Shown>>,
+    moving: Mutex<Moving>,
+    reads_apart: bool,
+    filters_file: PathBuf,
 }
 
 impl Session {
-    /// Open the index kept in `data_dir`, making it if there is none, and
-    /// start bringing it up to date.
-    /// Open the index without anybody to read scans and pictures.
+    /// Open the index without anybody to read scans and pictures, and
+    /// read documents in this process.
     pub fn open(data_dir: &Path) -> Result<Session, ApiError> {
-        Session::open_with(data_dir, Recognition::Off)
+        Session::open_with(data_dir, Recognition::Off, None)
     }
 
-    /// Open the index. `recognition` says who reads the text of scans and
-    /// pictures: on a phone, a recogniser that the app brings along
-    /// ([`crate::reader`]).
-    pub fn open_with(data_dir: &Path, recognition: Recognition) -> Result<Session, ApiError> {
+    /// Open the index kept in `data_dir`, making it if there is none, and
+    /// start bringing it up to date.
+    ///
+    /// `recognition` says who reads the text of scans and pictures: on a
+    /// phone, a recogniser that the app brings along ([`crate::reader`]).
+    /// `worker` is the program that documents are read in (`worker.rs`).
+    /// Where it cannot be started they are read in this process, which is
+    /// better than not at all; [`StatusRow::reads_apart`] says so.
+    pub fn open_with(
+        data_dir: &Path,
+        recognition: Recognition,
+        worker: Option<&Path>,
+    ) -> Result<Session, ApiError> {
+        let worker = worker.map(Path::to_path_buf).filter(|exe| {
+            let answers = WorkerClient::new(exe.clone()).answers();
+            if !answers {
+                log::warn!("{} does not run here", exe.display());
+            }
+            answers
+        });
+        let paths = DataPaths::in_dir(data_dir);
+        let filters_file = paths.filters_file();
         let options = EngineOptions {
-            paths: DataPaths::in_dir(data_dir),
+            paths,
             read_only: false,
-            // An app cannot start itself a second time, so documents are
-            // read inside this process (see the README, "What is missing").
-            worker_exe: None,
+            worker_exe: worker.clone(),
             live: true,
             check_now: false,
             recognition,
@@ -248,10 +340,20 @@ impl Session {
             online_files: OnlineFiles::System,
         };
         let engine = Engine::open(options).map_err(|e| failed("cannot open the index", e))?;
-        Ok(Session {
+        let session = Session {
             engine,
             searching: Mutex::new(Searching::default()),
-        })
+            reads_apart: worker.is_some(),
+            viewer: Mutex::new(PageViewer::new(worker)),
+            shown: Mutex::new(None),
+            moving: Mutex::new(Moving::default()),
+            filters_file,
+        };
+        // What is in the bin is not to be found.
+        if !leaves_bin_out(&session.engine.config()) {
+            session.set_config(session.config())?;
+        }
+        Ok(session)
     }
 
     /// `limit` results of a search, from the one at `offset` on. `None`
@@ -416,6 +518,204 @@ impl Session {
         })
     }
 
+    /// Page `page` (counted from 0) of a result as it looks, no wider and
+    /// no higher than `fit`, with the places that show a match of the last
+    /// search.
+    ///
+    /// One page is drawn at a time: whoever turns pages faster than that
+    /// waits, and does better to ask only for the page that is looked at.
+    pub fn draw_page(&self, id: u64, page: u32, fit: (u32, u32)) -> Result<DrawnPage, ApiError> {
+        let info = self
+            .engine
+            .entry(id)
+            .ok_or_else(|| ApiError("This file no longer exists".into()))?;
+        let path = PathBuf::from(info.path());
+        let view = self
+            .viewer
+            .lock()
+            .unwrap()
+            .view(&path, page, fit)
+            .map_err(|e| {
+                // Said once by whoever read the file, and once more by
+                // whoever asked for it.
+                let reason = e.to_string();
+                let reason = reason.trim_start_matches("cannot parse document: ");
+                failed(&format!("{} cannot be shown", info.name), reason)
+            })?;
+        let mut words = view.words;
+        // What was recognised on the page comes after what was typed on
+        // it, as in the text of the document.
+        if let Some(read) = self.engine.recognized_page(&path, page) {
+            words.lines.extend(read.lines);
+        }
+        let mut row = PageRow {
+            pages: view.pages,
+            width: view.width,
+            height: view.height,
+            spots: Vec::new(),
+            matches: Vec::new(),
+            match_pages: Vec::new(),
+        };
+        if let Some(preview) = self.shown_text(id) {
+            let marks = marks(&preview, page, &words);
+            row.matches = marks
+                .matches
+                .iter()
+                .filter_map(|&(number, _)| Some((number, current_spot(&marks, number)?)))
+                .collect();
+            row.spots = marks.spots.into_iter().map(|spot| spot.boxes).collect();
+            row.match_pages = preview
+                .highlights
+                .iter()
+                .map(|&(start, _)| preview.page_at(start) as u32 - 1)
+                .collect();
+        }
+        let mut rgba = Vec::with_capacity(view.rgb.len() / 3 * 4);
+        for pixel in view.rgb.as_chunks::<3>().0 {
+            rgba.extend_from_slice(&[pixel[0], pixel[1], pixel[2], 255]);
+        }
+        Ok(DrawnPage { row, rgba })
+    }
+
+    /// The text of the document whose pages are looked at, with the
+    /// matches of the last search. `None` when it has none.
+    fn shown_text(&self, id: u64) -> Option<Arc<Preview>> {
+        let results = self
+            .searching
+            .lock()
+            .unwrap()
+            .kept
+            .as_ref()
+            .map(|kept| kept.results.clone())?;
+        let mut shown = self.shown.lock().unwrap();
+        if let Some(known) = shown.as_ref() {
+            if known.id == id && Arc::ptr_eq(&known.results, &results) {
+                return known.preview.clone();
+            }
+        }
+        let preview = self
+            .engine
+            .preview(&results.plan, id, PAGED_TEXT_BYTES, PREVIEW_MATCHES)
+            .map(Arc::new);
+        *shown = Some(Shown {
+            id,
+            results,
+            preview: preview.clone(),
+        });
+        preview
+    }
+
+    /// The filters, in the order the app lists them.
+    pub fn filters(&self) -> Vec<FilterRow> {
+        filters::load(&self.filters_file)
+            .into_iter()
+            .map(FilterRow::of)
+            .collect()
+    }
+
+    /// Keep these filters. Returns them as they are kept: without spaces
+    /// around names, and every name once.
+    pub fn set_filters(&self, list: Vec<Filter>) -> Result<Vec<FilterRow>, ApiError> {
+        filters::save(&self.filters_file, &list)
+            .map_err(|e| failed("cannot save the filters", e))?;
+        Ok(self.filters())
+    }
+
+    /// Look at what moving files and folders into a folder would do.
+    /// Nothing is done yet: that is for [`Session::carry_out`].
+    pub fn plan_move(&self, paths: &[String], folder: &str) -> Result<PlanRow, ApiError> {
+        let plan = moving::plan(paths, folder).map_err(ApiError)?;
+        let mut moving = self.moving.lock().unwrap();
+        if moving.progress.is_some() {
+            return Err(ApiError("Files are still being moved".into()));
+        }
+        let row = PlanRow::of(&plan);
+        moving.plan = Some(plan);
+        Ok(row)
+    }
+
+    /// Make the move that was looked at last. `answer` says what to do
+    /// about names that are taken: `skip`, `replace` (the one that is
+    /// there goes into the bin) or `keep_both`.
+    pub fn carry_out(&self, answer: &str, bin: &Bin) -> Result<MovedRow, ApiError> {
+        let answer =
+            moves::answer(answer).ok_or_else(|| ApiError(format!("not an answer: {answer}")))?;
+        let (plan, progress) = {
+            let mut moving = self.moving.lock().unwrap();
+            if moving.progress.is_some() {
+                return Err(ApiError("Files are still being moved".into()));
+            }
+            let plan = moving
+                .plan
+                .take()
+                .ok_or_else(|| ApiError("There is nothing to be moved".into()))?;
+            let progress: Arc<Progress> = Arc::default();
+            moving.progress = Some(progress.clone());
+            (plan, progress)
+        };
+        let _done = UnderWay(&self.moving);
+        let outcome = moving::carry_out(&plan, answer, &progress, &|path| match bin
+            .put(&[path.to_string()])
+            .reason
+        {
+            Some(reason) => Err(reason),
+            None => Ok(()),
+        });
+        self.moving.lock().unwrap().made = outcome.made();
+        self.paths_changed(&moves::changed(&plan, &outcome));
+        Ok(MovedRow::of(&plan, &outcome))
+    }
+
+    /// How far the move that is under way has come.
+    pub fn move_progress(&self) -> Option<StandRow> {
+        let progress = self.moving.lock().unwrap().progress.clone()?;
+        Some(StandRow::of(&progress))
+    }
+
+    /// Begin no more of the move that is under way.
+    pub fn stop_moving(&self) {
+        if let Some(progress) = &self.moving.lock().unwrap().progress {
+            progress.stop();
+        }
+    }
+
+    /// Move everything that was moved last to where it was. `None` when
+    /// there is nothing to take back.
+    pub fn take_back(&self, bin: &Bin) -> Result<Option<BackRow>, ApiError> {
+        let (made, progress) = {
+            let mut moving = self.moving.lock().unwrap();
+            if moving.progress.is_some() {
+                return Err(ApiError("Files are still being moved".into()));
+            }
+            let Some(made) = moving.made.take() else {
+                return Ok(None);
+            };
+            let progress: Arc<Progress> = Arc::default();
+            moving.progress = Some(progress.clone());
+            (made, progress)
+        };
+        let _done = UnderWay(&self.moving);
+        let outcome = moving::take_back(&made, &progress, &|paths| bin.bring_back(paths));
+        self.paths_changed(&moves::changed_back(&made, &outcome));
+        let row = BackRow::of(&outcome);
+        self.moving.lock().unwrap().made = outcome.left;
+        Ok(Some(row))
+    }
+
+    /// Put files and folders into the bin.
+    pub fn delete(&self, paths: &[String], bin: &Bin) -> Outcome {
+        let outcome = bin.put(paths);
+        self.paths_changed(&outcome.from());
+        outcome
+    }
+
+    /// Put things in the bin back to where they were.
+    pub fn restore(&self, ids: &[String], bin: &Bin) -> Outcome {
+        let outcome = bin.restore(ids);
+        self.paths_changed(&outcome.to());
+        outcome
+    }
+
     pub fn status(&self) -> StatusRow {
         let status = self.engine.status();
         StatusRow {
@@ -438,6 +738,7 @@ impl Session {
             last_checked: status.last_checked,
             index_bytes: status.index_bytes,
             index_error: status.index_error,
+            reads_apart: self.reads_apart,
             ocr_enabled: status.ocr.enabled,
             ocr_reader: status.ocr.reader,
             ocr_waiting: status.ocr.waiting,
@@ -448,12 +749,18 @@ impl Session {
         }
     }
 
-    /// The settings of the index (`config.json` of the engine).
+    /// The settings of the index (`config.json` of the engine). That the
+    /// bin is left out is not said: it is no setting.
     pub fn config(&self) -> Config {
-        self.engine.config()
+        let mut config = self.engine.config();
+        config.exclude.retain(|pattern| pattern != trash::FOLDER);
+        config
     }
 
-    pub fn set_config(&self, config: Config) -> Result<(), ApiError> {
+    pub fn set_config(&self, mut config: Config) -> Result<(), ApiError> {
+        if !leaves_bin_out(&config) {
+            config.exclude.push(trash::FOLDER.to_string());
+        }
         self.engine
             .set_config(config)
             .map_err(|e| failed("cannot save the settings", e))
@@ -521,6 +828,43 @@ impl Session {
     }
 }
 
+/// A move is under way for as long as this is there, however it ends.
+struct UnderWay<'a>(&'a Mutex<Moving>);
+
+impl Drop for UnderWay<'_> {
+    fn drop(&mut self) {
+        let mut moving = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        moving.progress = None;
+    }
+}
+
+fn leaves_bin_out(config: &Config) -> bool {
+    config
+        .exclude
+        .iter()
+        .any(|pattern| pattern == trash::FOLDER)
+}
+
+/// Whether a file can be shown as pages.
+fn is_paged(info: &EntryInfo) -> bool {
+    !info.is_dir
+        && !info.online
+        && (1..=MAX_PAGED_BYTES).contains(&info.size)
+        && (filetypes::content_kind_for_name(&info.name) == Some(ContentKind::Pdf)
+            || filetypes::is_ocr_image_name(&info.name))
+}
+
+/// What is wrong with a search that is to be a filter, for whoever is
+/// writing it.
+pub fn filter_problems(search: &str) -> Vec<String> {
+    Filter::new("", search).problems()
+}
+
+/// The filters a new installation has.
+pub fn standard_filters() -> Vec<FilterRow> {
+    filters::standard().into_iter().map(FilterRow::of).collect()
+}
+
 fn row(
     info: EntryInfo,
     flags: u8,
@@ -531,6 +875,7 @@ fn row(
     // engine's, and the status says how much is left.
     let _: ContentState = info.content;
     ResultRow {
+        paged: is_paged(&info),
         id: info.id,
         is_dir: info.is_dir,
         size: info.size,
@@ -809,6 +1154,129 @@ mod tests {
         // "Über allen " is eleven characters, twelve bytes.
         assert_eq!(preview.highlights, [[11, 18]]);
         assert!(!preview.truncated);
+    }
+
+    /// Wait until a search finds this many.
+    fn comes_to(session: &Session, text: &str, total: usize) -> bool {
+        (0..100).any(|_| {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            let page = session.search(&request(text), 0, 50).unwrap().unwrap();
+            page.total == total
+        })
+    }
+
+    fn path(dir: &tempfile::TempDir, inside: &str) -> String {
+        dir.path().join(inside).to_str().unwrap().to_string()
+    }
+
+    #[test]
+    fn filters_are_kept_and_what_is_wrong_with_them_is_said() {
+        let dir = tempfile::tempdir().unwrap();
+        let session = Session::open(dir.path()).unwrap();
+        let names = |rows: &[FilterRow]| -> Vec<String> {
+            rows.iter().map(|row| row.name.clone()).collect()
+        };
+        let standard = names(&standard_filters());
+        assert_eq!(names(&session.filters()), standard);
+        assert!(standard.contains(&"Images".to_string()));
+
+        let kept = session
+            .set_filters(vec![
+                Filter::new(" Bills ", "ext:pdf invoice"),
+                Filter::new("bills", "twice the same name"),
+                Filter::new("Ships", "type:spaceship"),
+            ])
+            .unwrap();
+        assert_eq!(names(&kept), ["Bills", "Ships"]);
+        assert!(kept[0].problems.is_empty());
+        assert_eq!(kept[1].problems, filter_problems("type:spaceship"));
+        assert_eq!(kept[1].problems.len(), 1);
+        drop(session);
+        let session = Session::open(dir.path()).unwrap();
+        assert_eq!(names(&session.filters()), ["Bills", "Ships"]);
+    }
+
+    #[test]
+    fn files_are_moved_and_moved_back() {
+        let (dir, session) = indexed(&[
+            ("in/letter.txt", "dear walrus"),
+            ("in/list.txt", "walrus and carpenter"),
+            ("out/letter.txt", "an older walrus"),
+        ]);
+        let bin = Bin::new(&[path(&dir, "docs")]);
+        let (letter, list) = (
+            path(&dir, "docs/in/letter.txt"),
+            path(&dir, "docs/in/list.txt"),
+        );
+        let out = path(&dir, "docs/out");
+        // Nothing has been looked at yet, and nothing was moved.
+        assert!(session.carry_out("skip", &bin).is_err());
+        assert!(session.take_back(&bin).unwrap().is_none());
+        assert!(session
+            .plan_move(std::slice::from_ref(&letter), &path(&dir, "nowhere"))
+            .is_err());
+
+        let plan = session
+            .plan_move(&[letter.clone(), list.clone()], &out)
+            .unwrap();
+        assert_eq!((plan.count, plan.taken.len()), (2, 1));
+        assert_eq!(plan.taken[0].name, "letter.txt");
+        assert!(session.carry_out("whatever", &bin).is_err());
+        assert!(session.move_progress().is_none());
+        let moved = session.carry_out("replace", &bin).unwrap();
+        assert_eq!((moved.moved, moved.replaced, moved.failed), (2, 1, 0));
+        assert_eq!(moved.only, None);
+        let read = |inside: &str| fs::read_to_string(path(&dir, inside)).ok();
+        assert_eq!(read("docs/out/letter.txt").as_deref(), Some("dear walrus"));
+        assert_eq!(read("docs/in/letter.txt"), None);
+        assert_eq!(bin.list().len(), 1, "what made room is in the bin");
+        assert!(session.move_progress().is_none());
+        // What is in the bin is not found.
+        assert!(comes_to(&session, "walrus", 2));
+        assert_eq!(session.config().exclude, Config::default().exclude);
+
+        let back = session.take_back(&bin).unwrap().unwrap();
+        assert_eq!((back.back, back.put_away, back.more), (2, 0, false));
+        assert_eq!(read("docs/in/letter.txt").as_deref(), Some("dear walrus"));
+        assert_eq!(
+            read("docs/out/letter.txt").as_deref(),
+            Some("an older walrus")
+        );
+        assert!(bin.list().is_empty());
+        assert!(comes_to(&session, "walrus", 3));
+        assert!(session.take_back(&bin).unwrap().is_none(), "only once");
+    }
+
+    #[test]
+    fn what_is_deleted_is_not_found_until_it_is_put_back() {
+        let (dir, session) = indexed(&[
+            ("gone/one.txt", "a walrus"),
+            ("gone/two.txt", "another walrus"),
+            ("stays.txt", "the last walrus"),
+        ]);
+        // Not even when hidden files are indexed.
+        let mut config = session.config();
+        config.index_hidden = true;
+        session.set_config(config).unwrap();
+        assert!(session.wait_idle(60_000));
+        let bin = Bin::new(&[path(&dir, "docs")]);
+        let outcome = session.delete(&[path(&dir, "docs/gone")], &bin);
+        assert_eq!((outcome.done.len(), outcome.failed), (1, 0));
+        assert!(comes_to(&session, "walrus", 1));
+        session.rescan();
+        assert!(session.wait_idle(60_000));
+        assert_eq!(
+            session
+                .search(&request("walrus"), 0, 9)
+                .unwrap()
+                .unwrap()
+                .total,
+            1
+        );
+
+        let back = session.restore(&[outcome.done[0].1.clone()], &bin);
+        assert_eq!(back.failed, 0);
+        assert!(comes_to(&session, "walrus", 3));
     }
 
     #[test]

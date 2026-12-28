@@ -18,9 +18,8 @@ This is the Android app of [Anything](https://github.com/prash-p/anything),
 the desktop search tool. It is the same search engine (`anything-core`, in
 Rust) behind an interface written for a phone (Kotlin, Jetpack Compose).
 
-> **Early days.** The app builds, the engine is tested through the same calls
-> the app makes, and the screens are drawn in tests — but it has not yet been
-> run on a device. See [Where it stands](#where-it-stands).
+> **Early days.** The app has been tried on a real phone and works well
+> there; there is no release yet. See [Where it stands](#where-it-stands).
 
 ## What it does
 
@@ -36,7 +35,11 @@ Rust) behind an interface written for a phone (Kotlin, Jetpack Compose).
   where a misspelling does find a file or two, "Did you mean receive?" is
   one touch away.
 - **One tap for a kind of file.** Documents, images, audio, video, archives,
-  folders.
+  folders — and filters of your own: a name for any piece of the search
+  language, such as `in:Download ext:pdf modified:1y`. They can be changed,
+  put in another order and taken away.
+- **Search in one folder.** From a result that is a folder, or from the
+  folder a file is in.
 - **The search language of the desktop program.** `"annual report"`,
   `budget | forecast`, `-draft`, `*.pdf`, `ext:`, `type:`, `size:>10mb`,
   `modified:7d`, `in:camera`, `regex:` — with a page in the app that says
@@ -50,12 +53,20 @@ Rust) behind an interface written for a phone (Kotlin, Jetpack Compose).
   Both are under the empty search box.
 - **Learns what you open.** Among results that match equally well, the files
   you opened before come first.
-- **Open, share, show in folder, copy the path** — and read the text of a
-  file as the index has it, with the words of the search marked.
-- **Step through the matches** in the text of a file, as F3 does on the
-  desktop.
-- **Several results at once.** Touch and hold to select; share, delete or
-  copy the paths of all that are selected, rename the one.
+- **Pages as they look.** PDFs, scans and pictures are shown page by page in
+  the app, with the words of the search marked on them; pinch to enlarge.
+  Any file that was read can be shown as its text instead.
+- **Step through the matches**, on the pages or in the text, as F3 does on
+  the desktop.
+- **Open, share, show in folder, copy the path.**
+- **Several results at once.** Touch and hold to select; share, move, delete
+  or copy the paths of all that are selected, rename the one.
+- **Move files and folders** to another folder, also on a memory card. A name
+  that is taken there is asked about — keep both, replace, leave it — and
+  nothing is ever written over. A move can be taken back for two minutes.
+- **Delete into a bin.** What is deleted, folders too, can be put back at
+  once or from the bin for 30 days; what was replaced by a move goes there
+  as well.
 - **You say what is indexed.** Add folders and take them away, leave folders
   or names (`*.tmp`) out, have a folder found by name only, include hidden
   files.
@@ -63,6 +74,9 @@ Rust) behind an interface written for a phone (Kotlin, Jetpack Compose).
   catches up when it starts, and is brought up to date a few times a day
   while the app is closed. A first index of a full phone goes on when the
   app is left, with a notification that says how far it is.
+- **A broken document breaks nothing.** Documents are read in a process of
+  their own: one that crashes the reader, or takes forever, is found by its
+  name, and everything else goes on.
 - **Private.** The app has no permission to use the network. Nothing leaves
   the device.
 
@@ -71,32 +85,30 @@ Rust) behind an interface written for a phone (Kotlin, Jetpack Compose).
 | | |
 |---|---|
 | Engine for Android (`arm64-v8a`, `x86_64`) | builds |
-| Engine through JNI (search, pages of results, excerpts, corrections, suggestions, settings, watching for changes) | tested on a desktop JVM |
+| Engine through JNI (search, pages of results, excerpts, corrections, suggestions, filters, settings, watching for changes, drawing pages, moving, the bin) | tested on a desktop JVM |
+| Documents read in a process of their own, also when one breaks it | tested on a desktop computer; tried on a virtual phone |
 | Text recognition: the engine asking the app for the words of a picture, through JNI | tested with a stand-in recogniser |
-| Text recognition with ML Kit itself | written, **not yet run**: it needs a device |
 | Recent and saved searches | tested |
-| Screens (search, selection, searches to come back to, options, folders, choosing a folder, help, first screen, text of a file) | drawn in tests |
-| Debug APK | builds |
-| The service that keeps indexing alive, the scheduled catch-up, sharing and deleting files | written, **not yet run**: they need a device |
-| The app on a phone or an emulator | **not yet tried** |
+| Screens | drawn in tests |
+| The app as it was before the process of its own and the parts of the next row | tried on a real phone, where it works well |
+| Pages with the matches marked, search in a folder, filters of one's own, moving a file and taking that back, the bin | tried on a virtual phone (Android 14, `x86_64`), **not yet on a real one** |
+| The release build, which is made smaller and loses what nobody seems to use | tried on the virtual phone: reading, text recognition, pages, the bin |
+| Moving to a memory card, and the notification of a move that takes long | **not yet tried** on a device |
 
 What is missing, roughly in the order it should come:
 
-1. **A run on real devices**, and what that turns up: the keyboard, the
-   permission screen of different makers, how long a first index takes.
+1. **The newest parts on real devices**: pages, moves to a memory card,
+   the bin; also the permission screen of different makers, and how long a
+   first index takes.
 2. **Text recognition beyond Latin script.** ML Kit has recognisers for
    Chinese, Devanagari, Japanese and Korean, each a library of its own
    that would have to be in the app. Photos in HEIC are not decoded.
-3. **Parsers in a process of their own.** On the desktop a document is read
-   by a second process, so a parser that crashes or hangs on a broken file
-   harms nothing. An app cannot start itself a second time; the Android way
-   is an isolated service. Until then documents are read inside the app.
-4. **What the desktop program has and the app has not:** pages of a
-   document shown as pictures, a bin to delete into (Android has none for
-   every kind of file, so the app deletes for good, after asking),
-   filters of one's own, and searching cloud folders that are not
-   on the device.
-5. **The first release**: a signing key in the secrets of the repository
+3. **What the desktop program has and the app has not:** finding files that
+   are only in the cloud; "Open with" and "Exclude this folder" on a result;
+   suggestions after `type:` and `ext:`; sorting by type or folder, and the
+   other way round; settings for the size of the files that are read, for
+   the spelling correction and for what the app remembers.
+4. **The first release**: a signing key in the secrets of the repository
    (see [Releasing](#releasing)), a run of the release build on a phone,
    and for Google Play the declaration it wants for access to all files.
 
@@ -119,6 +131,22 @@ app/      the app: Kotlin and Jetpack Compose
   page of them is not another search, and it makes a search that is still
   running give up when the next one is asked. Positions of matches leave it
   counted the way a `String` of the JVM counts.
+- `native/src/worker.rs` is the program that documents are read in and pages
+  are drawn in: a process of its own, which the engine starts, gives files
+  to and replaces when one of them breaks it (`worker.rs` in
+  `anything-core`). Android lets an app run a program only from where its
+  libraries are, so it is packed as one, `libanything_worker.so`; it loads
+  the engine's library next to it and does nothing else. Should it not run
+  on a device, documents are read in the app, and the index sheet says so.
+- `native/src/trash.rs` is the bin: a folder `.AnythingBin` at the top of
+  each volume, so that nothing has to be copied to go into it, with a note
+  for each thing in it that says where it was. (The bin of Android itself
+  takes only pictures, music and videos.) `native/src/moves.rs` is what the
+  app is told of a move; the moving itself is `anything-core`'s, the same
+  as on the desktop.
+- `native/fontdb/` is a copy of the crate that finds fonts, which knew none
+  on Android: a PDF that does not bring its fonts along would have been
+  drawn without its text. See the README there.
 - `native/src/jni.rs` is the thin layer the JVM calls. A failure is thrown
   as an exception with its reason; a panic does not cross into the JVM.
 - `app/.../engine/` is the Kotlin side of that: `Engine` and its data
@@ -181,7 +209,7 @@ ABI only:
 ## Tests
 
 ```sh
-cd native && cargo test          # the session, on this computer
+cd native && cargo test          # the session and the worker, on this computer
 ./gradlew testDebugUnitTest      # the engine through JNI, and the screens
 ```
 
@@ -255,7 +283,7 @@ that proves the bundle is yours.
 ## Working on the engine
 
 The engine is `anything-core` from the Anything repository, at the commit
-named in `native/Cargo.toml`: release 0.12.0 and what the app needs that is
+named in `native/Cargo.toml`: release 0.13.1 and what the app needs that is
 not in a release yet. With the next release of Anything the app should name
 that release instead. To work on both at once, point cargo at your
 checkout of it for one command, without committing that:
@@ -264,6 +292,10 @@ checkout of it for one command, without committing that:
 cd native
 cargo test --config 'patch."https://github.com/prash-p/anything".anything-core.path="/path/to/anything/crates/anything-core"'
 ```
+
+Cargo says that the patch was not used when your checkout is of another
+version than `Cargo.lock` names; `cargo update anything-core` with the same
+`--config` helps.
 
 What the engine needs for Android goes into the Anything repository, so
 that the desktop programs and the app keep one engine.

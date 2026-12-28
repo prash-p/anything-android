@@ -114,7 +114,8 @@ class DemoShots {
             val now = state
             val request = now.results?.request
             val order = if (now.query.isBlank() && now.order == Order.RELEVANCE) Order.NEWEST else now.order
-            request != null && request.text == now.query && request.filter == now.kind.filter &&
+            val filter = now.filters.find { it.name == now.filter }?.search.orEmpty()
+            request != null && request.text == now.query && request.filter == filter &&
                 request.mode == now.mode && request.matchCase == now.matchCase &&
                 request.wholeWord == now.wholeWord && request.regex == now.regex &&
                 request.sort == order.key && request.reverse == order.reverse
@@ -403,7 +404,10 @@ class DemoShots {
 
     /** Open the engine as the app does, but for who reads the pictures. */
     private fun open() {
-        val opened = Engine.open(File(app.noBackupFilesDir, "engine"), TesseractReader())
+        // Documents are read, and pages drawn, in the program for that: on
+        // a computer it is where the build left it.
+        val worker = File(System.getProperty("anything.worker")!!)
+        val opened = Engine.open(File(app.noBackupFilesDir, "engine"), TesseractReader(), worker)
         engine = opened
         // The app's own engine is this one from here on (AnythingApp.engine()).
         AnythingApp::class.java.getDeclaredField("opened").apply { isAccessible = true }.set(app, opened)

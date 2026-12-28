@@ -82,6 +82,7 @@ dependencies = [
  "android_logger",
  "anything-core",
  "jni",
+ "libc",
  "log",
  "serde",
  "serde_json",
@@ -90,8 +91,8 @@ dependencies = [
 
 [[package]]
 name = "anything-core"
-version = "0.12.0"
-source = "git+https://github.com/prash-p/anything?rev=c828a1944e9e7dc5fd12282f1d804de5bbde87d5#c828a1944e9e7dc5fd12282f1d804de5bbde87d5"
+version = "0.13.1"
+source = "git+https://github.com/prash-p/anything?rev=923037252cd8ff6ad2a8eee9434e44c9b0c21937#923037252cd8ff6ad2a8eee9434e44c9b0c21937"
 dependencies = [
  "chardetng",
  "chrono",
@@ -765,8 +766,6 @@ dependencies = [
 [[package]]
 name = "fontdb"
 version = "0.24.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2660c5e9157bf76d2db1294e4a9feba604ef610819a3b591088d0d8392a3290f"
 dependencies = [
  "fontconfig-parser",
  "log",

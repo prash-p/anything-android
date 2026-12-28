@@ -16,26 +16,26 @@
     <string name="clear">Clear</string>
     <string name="more">More</string>
     <string name="back">Back</string>
-    <string name="kind_all">All</string>
-    <string name="kind_documents">Documents</string>
-    <string name="kind_images">Images</string>
-    <string name="kind_audio">Audio</string>
-    <string name="kind_video">Video</string>
-    <string name="kind_archives">Archives</string>
-    <string name="kind_folders">Folders</string>
+    <string name="filter_all">All</string>
+    <string name="filters_edit">Change the filters</string>
     <string name="order_title">Sort by</string>
     <string name="order_relevance">Best match</string>
     <string name="order_newest">Newest</string>
     <string name="order_name">Name</string>
     <string name="order_largest">Largest</string>
     <string name="menu_options">Search options…</string>
+    <string name="menu_filters">Filters…</string>
     <string name="menu_folders">Folders…</string>
+    <string name="menu_bin">Bin…</string>
     <string name="menu_help">How to search</string>
     <string name="menu_index">Index…</string>
     <string name="menu_rescan">Look for changes now</string>
 
     <string name="summary_recent">Newest files</string>
-    <string name="summary_all">%1$s files and folders</string>
+    <plurals name="summary_all">
+        <item quantity="one">%1$s file or folder</item>
+        <item quantity="other">%1$s files and folders</item>
+    </plurals>
     <plurals name="summary_results">
         <item quantity="one">%1$s result · %2$s</item>
         <item quantity="other">%1$s results · %2$s</item>
@@ -102,23 +102,123 @@
         <item quantity="other">%1$d paths copied</item>
     </plurals>
     <plurals name="delete_title">
-        <item quantity="one">Delete %1$d file?</item>
-        <item quantity="other">Delete %1$d files?</item>
+        <item quantity="one">Delete %1$d item?</item>
+        <item quantity="other">Delete %1$d items?</item>
     </plurals>
-    <string name="delete_warning">They are deleted for good: there is no bin to take them back from. Folders are not deleted.</string>
+    <string name="delete_one">Delete “%1$s”?</string>
+    <string name="delete_warning">It goes into the bin of this app, folders with everything in them, and can be put back from there for %1$d days.</string>
+    <string name="deleted_one">“%1$s” is in the bin</string>
     <plurals name="deleted">
-        <item quantity="one">%1$d file deleted</item>
-        <item quantity="other">%1$d files deleted</item>
+        <item quantity="one">%1$d item is in the bin</item>
+        <item quantity="other">%1$d items are in the bin</item>
+    </plurals>
+    <string name="restored_one">“%1$s” is back</string>
+    <plurals name="restored">
+        <item quantity="one">%1$d item is back</item>
+        <item quantity="other">%1$d items are back</item>
+    </plurals>
+    <plurals name="bin_failed">
+        <item quantity="one">%1$d item is where it was</item>
+        <item quantity="other">%1$d items are where they were</item>
     </plurals>
     <plurals name="not_deleted">
-        <item quantity="one">%1$d file could not be deleted</item>
-        <item quantity="other">%1$d files could not be deleted</item>
+        <item quantity="one">%1$d item could not be deleted</item>
+        <item quantity="other">%1$d items could not be deleted</item>
     </plurals>
+    <string name="undo">Undo</string>
+    <string name="undo_dismiss">Leave it as it is</string>
+
+    <!-- Moving files -->
+    <string name="action_move">Move to…</string>
+    <plurals name="picker_move">
+        <item quantity="one">Move %1$d item to</item>
+        <item quantity="other">Move %1$d items to</item>
+    </plurals>
+    <string name="picker_move_here">Move here</string>
+    <plurals name="taken_title">
+        <item quantity="one">There is one of this name in the folder already</item>
+        <item quantity="other">There are %1$d of these names in the folder already</item>
+    </plurals>
+    <plurals name="taken_more">
+        <item quantity="one">and %1$d more</item>
+        <item quantity="other">and %1$d more</item>
+    </plurals>
+    <string name="taken_keep_both">Keep both: the one that is moved gets a number</string>
+    <string name="taken_replace">Replace: the one that is there goes into the bin</string>
+    <string name="taken_skip">Leave these where they are, and move the others</string>
+    <string name="moving_title">Moving files</string>
+    <string name="moving_of">Moving %1$d of %2$d: %3$s</string>
+    <string name="moving_one">Moving %1$s</string>
+    <string name="moving_stop">Stop</string>
+    <string name="moved_nothing">Nothing was moved</string>
+    <string name="moved_one">“%1$s” moved to %2$s</string>
+    <string name="moved_one_as">“%1$s” moved to %2$s as “%3$s”</string>
+    <plurals name="moved">
+        <item quantity="one">%1$d item moved to %2$s</item>
+        <item quantity="other">%1$d items moved to %2$s</item>
+    </plurals>
+    <string name="back_nothing">Nothing was moved back</string>
+    <string name="back_one">“%1$s” is back in %2$s</string>
+    <plurals name="back">
+        <item quantity="one">%1$d item is back where it was</item>
+        <item quantity="other">%1$d items are back where they were</item>
+    </plurals>
+    <!-- What else became of them, in brackets after one of the above -->
+    <string name="note_failed">%1$d could not be moved</string>
+    <string name="note_skipped">%1$d left where they were</string>
+    <string name="note_stopped">stopped with %1$d to go</string>
+    <string name="note_here">%1$d there already</string>
+    <string name="note_gone">%1$d no longer there</string>
+    <string name="note_into_itself">%1$d cannot be moved into itself</string>
+    <string name="note_taken">%1$d whose names are taken there now</string>
+    <string name="note_put_away">%1$d replaced and still in the bin</string>
+
+    <!-- The bin -->
+    <string name="bin_title">Bin</string>
+    <string name="bin_hint">What was deleted with this app. After %1$d days it is deleted for good. Until then it takes up as much room as before.</string>
+    <string name="bin_nothing">The bin is empty.</string>
+    <string name="bin_empty">Empty</string>
+    <plurals name="bin_days_left">
+        <item quantity="one">%1$d day left</item>
+        <item quantity="other">%1$d days left</item>
+    </plurals>
+    <string name="bin_restore">Put “%1$s” back</string>
+    <string name="bin_delete_this">Delete “%1$s” for good</string>
+    <string name="bin_delete_one">Delete “%1$s” for good?</string>
+    <plurals name="bin_delete">
+        <item quantity="one">Delete %1$d item for good?</item>
+        <item quantity="other">Delete %1$d items for good?</item>
+    </plurals>
+    <string name="bin_delete_warning">This cannot be undone.</string>
+    <string name="bin_delete_for_good">Delete for good</string>
+
+    <!-- The filters -->
+    <string name="filters_title">Filters</string>
+    <string name="filters_hint">Each narrows a search down with a touch. What it lets through is said as in the search box: see “How to search”.</string>
+    <string name="filters_standard">Back to the standard filters</string>
+    <string name="filter_new">New filter</string>
+    <string name="filter_change">Change the filter</string>
+    <string name="filter_name">Name</string>
+    <string name="filter_taken">There is a filter of this name already</string>
+    <string name="filter_search">Lets through</string>
+    <string name="filter_search_hint">For example in:Download type:image</string>
+    <string name="filter_keep">Keep</string>
+    <string name="filter_remove">Remove this filter</string>
+    <string name="filter_up">Move “%1$s” up</string>
+    <string name="filter_down">Move “%1$s” down</string>
+    <string name="filter_gone">There is no filter “%1$s” any more</string>
 
     <!-- What can be done with a result -->
     <string name="action_share">Share</string>
     <string name="action_show_folder">Show in folder</string>
-    <string name="action_show_text">Show text</string>
+    <string name="action_search_in">Search in this folder</string>
+    <string name="action_search_beside">Search in its folder</string>
+    <string name="cannot_search_in">The name of %1$s cannot be written in a search</string>
+    <string name="action_look">Look at it here</string>
+    <string name="action_show_text">Show its text</string>
+    <string name="action_show_pages">Show it as it looks</string>
+    <string name="page_of">Page %1$d of %2$d</string>
+    <string name="page_picture">Page %1$d</string>
     <string name="action_copy_path">Copy path</string>
     <string name="no_app_opens_this">No app on this device opens this file</string>
     <string name="cannot_show_folder">This folder cannot be shown in the Files app</string>
@@ -149,6 +249,7 @@
     <string name="index_watch_active">as they happen</string>
     <string name="index_watch_limited">in some folders only</string>
     <string name="index_watch_off">when looked for</string>
+    <string name="index_reads_inside">Documents are read inside the app: one that is damaged could close it.</string>
     <string name="index_version">Anything %1$s</string>
 
     <!-- The folders -->
@@ -206,5 +307,5 @@
     <string name="help_filter_month">In a month; so in a year, or on a day</string>
     <string name="help_filter_between">Between the two</string>
     <string name="help_filter_regex">A regular expression</string>
-    <string name="help_more">Touch an example to search for it. Touch and hold a result to select it; more can be selected then, and shared, deleted or shown in their folder. The star in the search box keeps a search.</string>
+    <string name="help_more">Touch an example to search for it. Touch and hold a result to select it; more can be selected then, and shared, moved or deleted. One by itself can be looked at, or its folder searched. The star in the search box keeps a search, and the pencil next to the filters makes filters of your own.</string>
 </resources>

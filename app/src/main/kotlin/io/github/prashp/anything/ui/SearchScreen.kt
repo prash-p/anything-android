@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -36,6 +38,7 @@ import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -59,7 +62,10 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -73,12 +79,15 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.prashp.anything.KeptSearch
-import io.github.prashp.anything.Kind
 import io.github.prashp.anything.Order
 import io.github.prashp.anything.R
 import io.github.prashp.anything.Results
 import io.github.prashp.anything.SearchUiState
 import io.github.prashp.anything.Storage
+import io.github.prashp.anything.Undo
+import io.github.prashp.anything.IndexingService
+import io.github.prashp.anything.engine.Filter
+import io.github.prashp.anything.engine.MoveProgress
 import io.github.prashp.anything.engine.SearchMode
 import io.github.prashp.anything.engine.SearchResult
 import io.github.prashp.anything.engine.Suggestion
@@ -90,7 +99,11 @@ class SearchActions(
     val onQuery: (String) -> Unit = {},
     /** Search for this as if it had been typed. */
     val onPutQuery: (String) -> Unit = {},
-    val onKind: (Kind) -> Unit = {},
+    /** Narrow the search down with the filter of this name; with none, if it is empty. */
+    val onFilter: (String) -> Unit = {},
+    val onShowFilters: () -> Unit = {},
+    /** The cursor is in the search box, as was asked for. */
+    val onTyping: () -> Unit = {},
     val onLoadMore: () -> Unit = {},
     val onOpen: (SearchResult) -> Unit = {},
     // Searches to come back to
@@ -105,13 +118,20 @@ class SearchActions(
     val onSelectAll: () -> Unit = {},
     val onShareSelected: () -> Unit = {},
     val onDeleteSelected: () -> Unit = {},
+    val onMoveSelected: () -> Unit = {},
     val onCopyPaths: () -> Unit = {},
     val onShowFolder: (SearchResult) -> Unit = {},
-    val onShowText: (SearchResult) -> Unit = {},
+    val onSearchInFolder: (SearchResult) -> Unit = {},
+    val onLook: (SearchResult) -> Unit = {},
     val onRename: (SearchResult) -> Unit = {},
+    // What was done with files
+    val onStopMoving: () -> Unit = {},
+    val onUndo: () -> Unit = {},
+    val onDismissUndo: () -> Unit = {},
     // The menu
     val onShowOptions: () -> Unit = {},
     val onShowFolders: () -> Unit = {},
+    val onShowBin: () -> Unit = {},
     val onShowIndex: () -> Unit = {},
     val onShowHelp: () -> Unit = {},
     val onRescan: () -> Unit = {},
@@ -131,13 +151,19 @@ fun SearchScreen(state: SearchUiState, actions: SearchActions) {
                     .windowInsetsPadding(WindowInsets.statusBars),
             ) {
                 if (state.selected.isEmpty()) SearchBox(state, actions) else SelectionBar(state, actions)
-                Kinds(state.kind, actions.onKind)
+                Filters(state.filters, state.filter, actions)
                 Summary(state)
                 if (state.status.busy) {
                     LinearProgressIndicator(modifier = Modifier.fillMaxWidth().height(2.dp))
                 } else {
                     HorizontalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.surfaceVariant)
                 }
+            }
+        },
+        bottomBar = {
+            when {
+                state.moving != null -> MovingBar(state.moving, actions.onStopMoving)
+                state.undo != null -> UndoBar(state.undo, actions.onUndo, actions.onDismissUndo)
             }
         },
     ) { padding ->
@@ -167,6 +193,14 @@ private fun SearchBox(state: SearchUiState, actions: SearchActions) {
     LaunchedEffect(state.queryVersion) {
         if (field.text.toString() != state.query) field.setTextAndPlaceCursorAtEnd(state.query)
     }
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(state.typeOn) {
+        if (state.typeOn) {
+            focus.requestFocus()
+            keyboard?.show()
+            actions.onTyping()
+        }
+    }
     Surface(
         modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 4.dp),
         shape = CircleShape,
@@ -188,7 +222,7 @@ private fun SearchBox(state: SearchUiState, actions: SearchActions) {
                 }
                 BasicTextField(
                     state = field,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().focusRequester(focus),
                     lineLimits = TextFieldLineLimits.SingleLine,
                     textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
                     cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
@@ -217,7 +251,9 @@ private fun SearchBox(state: SearchUiState, actions: SearchActions) {
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                     for ((label, action) in listOf(
                         R.string.menu_options to actions.onShowOptions,
+                        R.string.menu_filters to actions.onShowFilters,
                         R.string.menu_folders to actions.onShowFolders,
+                        R.string.menu_bin to actions.onShowBin,
                         R.string.menu_index to actions.onShowIndex,
                         R.string.menu_help to actions.onShowHelp,
                         R.string.menu_rescan to actions.onRescan,
@@ -259,13 +295,18 @@ private fun SelectionBar(state: SearchUiState, actions: SearchActions) {
                 modifier = Modifier.weight(1f),
                 maxLines = 1,
             )
+            if (only != null && !only.isDir) {
+                IconButton(onClick = { actions.onLook(only) }) {
+                    Icon(Icons.Eye, contentDescription = stringResource(R.string.action_look))
+                }
+            }
             if (state.selected.values.any { !it.isDir }) {
                 IconButton(onClick = actions.onShareSelected) {
                     Icon(Icons.Share, contentDescription = stringResource(R.string.action_share))
                 }
-                IconButton(onClick = actions.onDeleteSelected) {
-                    Icon(Icons.Delete, contentDescription = stringResource(R.string.action_delete))
-                }
+            }
+            IconButton(onClick = actions.onDeleteSelected) {
+                Icon(Icons.Delete, contentDescription = stringResource(R.string.action_delete))
             }
             Box {
                 IconButton(onClick = { menu = true }) {
@@ -275,9 +316,13 @@ private fun SelectionBar(state: SearchUiState, actions: SearchActions) {
                     val items = buildList {
                         if (only != null) {
                             add(R.string.action_show_folder to { actions.onShowFolder(only) })
-                            if (!only.isDir) add(R.string.action_show_text to { actions.onShowText(only) })
+                            add(
+                                (if (only.isDir) R.string.action_search_in else R.string.action_search_beside) to
+                                    { actions.onSearchInFolder(only) },
+                            )
                             add(R.string.action_rename to { actions.onRename(only) })
                         }
+                        add(R.string.action_move to actions.onMoveSelected)
                         add(
                             (if (only != null) R.string.action_copy_path else R.string.action_copy_paths) to actions.onCopyPaths,
                         )
@@ -299,19 +344,88 @@ private fun SelectionBar(state: SearchUiState, actions: SearchActions) {
     }
 }
 
+/** The filters to narrow a search down with, and the way to change them. */
 @Composable
-private fun Kinds(chosen: Kind, onKind: (Kind) -> Unit) {
+private fun Filters(filters: List<Filter>, chosen: String, actions: SearchActions) {
     LazyRow(
         contentPadding = PaddingValues(horizontal = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        items(Kind.entries) { kind ->
+        item(key = "") {
             FilterChip(
-                selected = kind == chosen,
-                onClick = { onKind(kind) },
-                label = { Text(stringResource(kind.label)) },
+                selected = chosen.isEmpty(),
+                onClick = { actions.onFilter("") },
+                label = { Text(stringResource(R.string.filter_all)) },
             )
         }
+        items(filters, key = { it.name }) { filter ->
+            // Touched again, the one that is chosen lets go.
+            FilterChip(
+                selected = filter.name == chosen,
+                onClick = { actions.onFilter(if (filter.name == chosen) "" else filter.name) },
+                label = { Text(filter.name) },
+            )
+        }
+        item(key = "\nedit") {
+            IconButton(onClick = actions.onShowFilters) {
+                Icon(
+                    imageVector = Icons.Edit,
+                    contentDescription = stringResource(R.string.filters_edit),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        }
+    }
+}
+
+/** How far a move has come, and the way to stop it. */
+@Composable
+private fun MovingBar(moving: MoveProgress, onStop: () -> Unit) = Bar {
+    Text(
+        text = IndexingService.movingText(LocalContext.current, moving),
+        style = MaterialTheme.typography.bodyMedium,
+        maxLines = 2,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.weight(1f).padding(vertical = 12.dp),
+    )
+    TextButton(onClick = onStop, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.inversePrimary)) {
+        Text(stringResource(R.string.moving_stop))
+    }
+}
+
+/** What was done last, and the offer to take it back. */
+@Composable
+private fun UndoBar(undo: Undo, onUndo: () -> Unit, onDismiss: () -> Unit) = Bar {
+    Text(
+        text = undo.said,
+        style = MaterialTheme.typography.bodyMedium,
+        maxLines = 4,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.weight(1f).padding(vertical = 12.dp),
+    )
+    TextButton(onClick = onUndo, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.inversePrimary)) {
+        Text(stringResource(R.string.undo))
+    }
+    IconButton(onClick = onDismiss) {
+        Icon(Icons.Clear, contentDescription = stringResource(R.string.undo_dismiss), modifier = Modifier.size(20.dp))
+    }
+}
+
+@Composable
+private fun Bar(content: @Composable RowScope.() -> Unit) {
+    Surface(
+        modifier = Modifier.fillMaxWidth().navigationBarsPadding().imePadding().padding(12.dp),
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.inverseSurface,
+        contentColor = MaterialTheme.colorScheme.inverseOnSurface,
+    ) {
+        Row(
+            modifier = Modifier.padding(start = 16.dp, end = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            content = content,
+        )
     }
 }
 
@@ -356,7 +470,7 @@ private fun Summary(state: SearchUiState) {
             stringResource(R.string.status_reading, Format.count(status.contentPending))
         status.busy && status.ocrWaiting > 0 ->
             stringResource(R.string.status_reading_pictures, Format.count(status.ocrWaiting))
-        results != null -> stringResource(R.string.summary_all, Format.count(results.total))
+        results != null -> pluralStringResource(R.plurals.summary_all, results.total, Format.count(results.total))
         else -> ""
     }
     val manner = manner(state)
@@ -469,7 +583,7 @@ private fun KeptRow(search: KeptSearch, saved: Boolean, onClick: () -> Unit, onE
         Column(modifier = Modifier.weight(1f)) {
             Text(text = search.text, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
             val manner = buildList {
-                if (search.kind != Kind.ALL) add(stringResource(search.kind.label))
+                if (search.filter.isNotEmpty()) add(search.filter)
                 when (search.mode) {
                     SearchMode.NAMES -> add(stringResource(R.string.manner_names))
                     SearchMode.CONTENTS -> add(stringResource(R.string.manner_contents))
@@ -616,7 +730,7 @@ private fun Chosen() {
 /** What is said in place of an empty list. */
 @Composable
 private fun Nothing(state: SearchUiState, modifier: Modifier) {
-    val searched = state.query.isNotBlank() || state.kind != Kind.ALL
+    val searched = state.query.isNotBlank() || state.filter.isNotEmpty()
     Column(
         modifier = modifier.fillMaxSize().padding(horizontal = 32.dp, vertical = 48.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
