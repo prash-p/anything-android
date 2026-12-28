@@ -5,6 +5,12 @@ import java.io.File
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 
 /**
  * A search to come back to: its text and how it was meant, so that coming
@@ -17,8 +23,8 @@ data class KeptSearch(
     @SerialName("match_case") val matchCase: Boolean = false,
     @SerialName("whole_word") val wholeWord: Boolean = false,
     val regex: Boolean = false,
-    /** The kind of file it was narrowed down to. */
-    val kind: Kind = Kind.ALL,
+    /** The name of the filter it was narrowed down with. Empty: none. */
+    val filter: String = "",
 ) {
     /** Typing on from this search comes to [other]: "rep" to "report". */
     fun leadsTo(other: KeptSearch): Boolean =
@@ -54,7 +60,7 @@ class Searches(private val file: File? = null) {
     private var tentative = false
 
     init {
-        val stored = file?.takeIf { it.isFile }?.let { runCatching { json.decodeFromString(Stored.serializer(), it.readText()) }.getOrNull() }
+        val stored = file?.takeIf { it.isFile }?.let { runCatching { read(it.readText()) }.getOrNull() }
         if (stored != null) {
             saved = stored.saved
             recent = stored.recent.take(MAX_RECENT)
@@ -116,6 +122,15 @@ class Searches(private val file: File? = null) {
         }
     }
 
+    /** A filter is called something else now: the searches that were narrowed down with it follow. */
+    fun renameFilter(from: String, to: String) {
+        fun follow(list: List<KeptSearch>) = list.map { if (it.filter == from) it.copy(filter = to) else it }.distinct()
+        val (savedBefore, recentBefore) = saved to recent
+        saved = follow(saved)
+        recent = follow(recent)
+        if (saved != savedBefore || recent != recentBefore) store()
+    }
+
     private fun KeptSearch.trimmed() = copy(text = text.trim())
 
     private fun store() {
@@ -130,5 +145,30 @@ class Searches(private val file: File? = null) {
         /** How many recent searches are kept. */
         const val MAX_RECENT = 50
         val json = Json { ignoreUnknownKeys = true }
+
+        /**
+         * Before there were filters to be made, a search was narrowed down
+         * to one of these kinds. They are the filters the app comes with.
+         */
+        val kinds = mapOf(
+            "DOCUMENTS" to "Documents",
+            "IMAGES" to "Images",
+            "AUDIO" to "Audio",
+            "VIDEO" to "Video",
+            "ARCHIVES" to "Archives",
+            "FOLDERS" to "Folders",
+        )
+
+        fun read(text: String): Stored {
+            fun today(search: JsonElement): JsonElement {
+                val fields = search as? JsonObject ?: return search
+                val filter = kinds[fields["kind"]?.jsonPrimitive?.content]
+                return JsonObject(fields - "kind" + listOfNotNull(filter?.let { "filter" to JsonPrimitive(it) }))
+            }
+            val lists = json.parseToJsonElement(text).jsonObject.mapValues { (_, list) ->
+                (list as? JsonArray)?.let { JsonArray(it.map(::today)) } ?: list
+            }
+            return json.decodeFromJsonElement(Stored.serializer(), JsonObject(lists))
+        }
     }
 }

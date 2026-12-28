@@ -1,10 +1,15 @@
 package io.github.prashp.anything
 
+import io.github.prashp.anything.engine.BinItem
 import io.github.prashp.anything.engine.Engine
 import io.github.prashp.anything.engine.EngineException
+import io.github.prashp.anything.engine.Filter
+import io.github.prashp.anything.engine.PageInfo
 import io.github.prashp.anything.engine.PageReader
 import io.github.prashp.anything.engine.SearchRequest
 import io.github.prashp.anything.engine.SortKey
+import io.github.prashp.anything.engine.TakenAnswer
+import io.github.prashp.anything.engine.TakenName
 import java.io.File
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -63,6 +68,18 @@ class EngineTest {
         val excerpt = byText.excerpt!!
         val (start, end) = excerpt.highlights.single()
         assertEquals("holiday", excerpt.text.substring(start, end))
+    }
+
+    @Test
+    fun aResultSaysWhenItWasLastChanged() {
+        val file = File(docs, "from 2001.txt").apply { writeText("a long time ago") }
+        assertTrue(file.setLastModified(1_000_000_000_000L))
+        engine.rescan()
+        assertTrue(engine.waitIdle(60_000))
+        val result = engine.search(SearchRequest(text = "2001"))!!.results.single()
+        assertEquals(1_000_000_000L, result.mtime)
+        assertEquals("15 B", io.github.prashp.anything.ui.Format.size(result.size, java.util.Locale.US))
+        assertTrue("2001" in io.github.prashp.anything.ui.Format.date(result.mtime, locale = java.util.Locale.US))
     }
 
     @Test
@@ -175,16 +192,24 @@ class EngineTest {
         assertNull(engine.suggest(plenty, engine.search(plenty)!!.total))
     }
 
+    /** The paths of what a search finds. */
+    private fun found(text: String): List<String> = engine.search(SearchRequest(text = text))!!.results.map { it.path }
+
+    /** The index hears of a change, and takes a moment for it. */
+    private fun assertSoon(message: String, holds: () -> Boolean) = assertTrue(
+        message,
+        (0 until 100).any {
+            Thread.sleep(50)
+            holds()
+        },
+    )
+
     @Test
     fun aFileTheAppDeletedIsGoneAtOnce() {
         val file = File(docs, "Holiday plan.txt")
         assertTrue(file.delete())
         engine.pathsChanged(listOf(file.path))
-        val gone = (0 until 100).any {
-            Thread.sleep(50)
-            engine.search(SearchRequest(text = "mountains"))!!.total == 0
-        }
-        assertTrue("the deleted file is still found", gone)
+        assertSoon("the deleted file is still found") { found("mountains").isEmpty() }
     }
 
     @Test
@@ -301,6 +326,178 @@ class EngineTest {
         engine.close()
         val closed = assertThrows(EngineException::class.java) { engine.status() }
         assertEquals("the engine is closed", closed.message)
+    }
+
+    // ---- Read in a process of their own -----------------------------------
+
+    /** A PDF with a line of text on each page, in a font that every reader has to have. */
+    private fun pdf(vararg pages: String): ByteArray {
+        val objects = mutableListOf(
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            "<< /Type /Pages /Kids [${pages.indices.joinToString(" ") { "${4 + it * 2} 0 R" }}] /Count ${pages.size} >>",
+            "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
+        )
+        pages.forEachIndexed { page, text ->
+            val stream = "BT /F1 24 Tf 40 100 Td ($text) Tj ET"
+            objects += "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 200] /Contents ${5 + page * 2} 0 R " +
+                "/Resources << /Font << /F1 3 0 R >> >> >>"
+            objects += "<< /Length ${stream.length} >>\nstream\n$stream\nendstream"
+        }
+        val out = StringBuilder("%PDF-1.4\n")
+        val offsets = objects.mapIndexed { index, body ->
+            out.length.also { out.append("${index + 1} 0 obj\n$body\nendobj\n") }
+        }
+        val xref = out.length
+        out.append("xref\n0 ${objects.size + 1}\n0000000000 65535 f \n")
+        offsets.forEach { out.append("%010d 00000 n \n".format(it)) }
+        out.append("trailer\n<< /Size ${objects.size + 1} /Root 1 0 R >>\nstartxref\n$xref\n%%EOF\n")
+        return out.toString().toByteArray(Charsets.ISO_8859_1)
+    }
+
+    @Test
+    fun documentsAreReadAndDrawnInAProcessOfTheirOwn() {
+        File(docs, "river.pdf").writeBytes(pdf("The otter ledger", "No other Otter was seen"))
+        assertFalse("nobody named the program", engine.status().readsApart)
+
+        val worker = File(System.getProperty("anything.worker")!!)
+        Engine.open(temp.newFolder("data-apart"), worker = worker).use { apart ->
+            apart.addRoot(docs.path)
+            assertTrue(apart.waitIdle(60_000))
+            assertTrue(apart.status().readsApart)
+            val result = apart.search(SearchRequest(text = "otter"))!!.results.single()
+            assertTrue(result.paged)
+            assertFalse(apart.search(SearchRequest(text = "mountains"))!!.results.single().paged)
+
+            apart.search(SearchRequest(text = "otter"))
+            val first = apart.page(result.id, 0, 600, 600)
+            assertEquals(2, first.info.pages)
+            assertEquals(600 to 300, first.info.width to first.info.height)
+            assertEquals(600 * 300 * 4, first.pixels.remaining())
+            assertEquals(listOf(0, 1), first.info.matchPages)
+            assertEquals(listOf(listOf(0, 0)), first.info.matches)
+            // The word is written where its box is: something there is dark.
+            val (left, top, width, height) = first.info.spots.single().single()
+            fun at(units: Int, size: Int) = (units / PageInfo.UNITS * size).toInt()
+            val dark = (at(top, 300) until at(top + height, 300)).sumOf { y ->
+                (at(left, 600) until at(left + width, 600)).count { x -> first.pixels.get((y * 600 + x) * 4).toInt() and 0xFF < 128 }
+            }
+            assertTrue("the word is drawn: $dark", dark > 20)
+            assertEquals(listOf(listOf(1, 0)), apart.page(result.id, 1, 600, 600).info.matches)
+            assertThrows(EngineException::class.java) { apart.page(result.id, 2, 600, 600) }
+        }
+    }
+
+    // ---- Filters ------------------------------------------------------------
+
+    @Test
+    fun filtersAreKeptAndNarrowASearchDown() {
+        val standard = Engine.standardFilters()
+        assertEquals(standard, engine.filters())
+        // The searches that the first version kept are narrowed down with these.
+        assertTrue(standard.map { it.name }.containsAll(listOf("Documents", "Images", "Audio", "Video", "Archives", "Folders")))
+        assertEquals(emptyList<Filter>(), standard.filter { it.problems.isNotEmpty() })
+
+        val mine = engine.setFilters(listOf(Filter("Notes", "in:notes"), Filter("Odd", "size:>big")))
+        assertEquals(listOf("Notes", "Odd"), mine.map { it.name })
+        assertEquals(emptyList<String>(), mine[0].problems)
+        assertTrue(mine[1].problems.isNotEmpty())
+        assertEquals(mine, engine.filters())
+        assertEquals(mine[1].problems, Engine.filterProblems("size:>big"))
+
+        val found = engine.search(SearchRequest(text = "holiday", filter = "in:notes"))!!
+        assertEquals(listOf("shopping.md"), found.results.map { it.name })
+        assertEquals(standard, engine.setFilters(standard))
+    }
+
+    @Test
+    fun aFolderIsSearchedByItself() {
+        val search = Engine.searchIn(File(docs, "notes").path)!!
+        assertEquals(listOf("shopping.md"), engine.search(SearchRequest(text = search + "holiday"))!!.results.map { it.name })
+        assertEquals(1, engine.search(SearchRequest(text = search))!!.total)
+        assertNull(Engine.searchIn("/a \"quoted\" folder"))
+    }
+
+    // ---- Moving and deleting --------------------------------------------------
+
+    private val volumes get() = listOf(docs.path)
+
+    private fun names(folder: File = docs) = folder.list()!!.filter { it != ".AnythingBin" }.sorted()
+
+    @Test
+    fun filesAreMovedAndMovedBack() {
+        val notes = File(docs, "notes")
+        val plan = engine.planMove(listOf(File(docs, "Holiday plan.txt").path, notes.path), notes.path)
+        assertEquals(1, plan.count)
+        assertEquals(1, plan.intoItself)
+        assertEquals(emptyList<TakenName>(), plan.taken)
+
+        val moved = engine.carryOut(TakenAnswer.SKIP, volumes)
+        assertEquals(1, moved.moved)
+        assertEquals(listOf(File(docs, "Holiday plan.txt").path, File(notes, "Holiday plan.txt").path), moved.only)
+        assertEquals(listOf("Holiday plan.txt", "shopping.md"), names(notes))
+        assertNull("nothing is under way", engine.moveProgress())
+        assertSoon("it is found where it is now") { found("mountains") == listOf(File(notes, "Holiday plan.txt").path) }
+
+        val back = engine.takeBack(volumes)!!
+        assertEquals(1, back.back)
+        assertFalse(back.more)
+        assertTrue(File(docs, "Holiday plan.txt").isFile)
+        assertNull(engine.takeBack(volumes))
+    }
+
+    @Test
+    fun aNameThatIsTakenIsAskedAboutAndNothingIsLost() {
+        val notes = File(docs, "notes")
+        val there = File(notes, "Holiday plan.txt").apply { writeText("the old plan") }
+        val file = File(docs, "Holiday plan.txt")
+        val plan = engine.planMove(listOf(file.path), notes.path)
+        assertEquals(listOf(TakenName("Holiday plan.txt")), plan.taken)
+
+        assertEquals(1, engine.carryOut(TakenAnswer.REPLACE, volumes).replaced)
+        assertEquals("We leave for the mountains in August.", there.readText())
+        val item = Engine.bin(volumes).single()
+        assertEquals("Holiday plan.txt" to notes.path, item.name to item.dir)
+
+        // Taken back, both are where they were.
+        assertEquals(1, engine.takeBack(volumes)!!.back)
+        assertEquals("the old plan", there.readText())
+        assertEquals("We leave for the mountains in August.", file.readText())
+        assertEquals(emptyList<BinItem>(), Engine.bin(volumes))
+
+        engine.planMove(listOf(file.path), notes.path)
+        assertEquals(1, engine.carryOut(TakenAnswer.KEEP_BOTH, volumes).moved)
+        assertEquals(listOf("Holiday plan (2).txt", "Holiday plan.txt", "shopping.md"), names(notes))
+    }
+
+    @Test
+    fun whatIsDeletedIsInTheBinAndCanBePutBack() {
+        val before = names()
+        val notes = File(docs, "notes")
+        val report = engine.delete(listOf(notes.path, File(docs, "Holiday plan.txt").path), volumes)
+        assertEquals(2, report.done.size)
+        assertEquals(0, report.failed)
+        assertEquals(listOf("Übersicht 😀.txt"), names())
+        assertSoon("what is in the bin is still found") { found("holiday").isEmpty() }
+
+        val items = Engine.bin(volumes)
+        assertEquals(setOf("notes", "Holiday plan.txt"), items.map { it.name }.toSet())
+        assertTrue(items.all { it.dir == docs.path && it.deleted != null })
+        assertEquals(0, Engine.expireBin(volumes))
+        assertEquals(2, Engine.bin(volumes).size)
+
+        val restored = engine.restore(report.done.map { (_, id) -> id }, volumes)
+        assertEquals(2, restored.done.size)
+        assertEquals(before, names())
+        assertEquals("bread, butter and a holiday guide", File(notes, "shopping.md").readText())
+        assertSoon("what was put back is not found") { found("holiday").size == 2 }
+
+        engine.delete(listOf(notes.path), volumes)
+        assertEquals(0, Engine.deleteForGood(Engine.bin(volumes).map { it.id }, volumes))
+        assertEquals(emptyList<BinItem>(), Engine.bin(volumes))
+        assertFalse(notes.exists())
+        // Nothing but what is in a bin can be deleted for good.
+        assertEquals(1, Engine.deleteForGood(listOf(File(docs, "Holiday plan.txt").path), volumes))
+        assertTrue(File(docs, "Holiday plan.txt").isFile)
     }
 
     @Test

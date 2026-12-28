@@ -56,7 +56,7 @@ class SearchesTest {
     @Test
     fun aSavedSearchIsNotAmongTheRecentOnesUntilItIsLetGo() {
         val searches = Searches()
-        val invoices = KeptSearch("invoice", kind = Kind.DOCUMENTS)
+        val invoices = KeptSearch("invoice", filter = "Documents")
         searches.remember(invoices, firm = true)
         assertTrue(searches.toggleSaved(invoices))
         assertTrue(searches.isSaved(invoices))
@@ -84,11 +84,44 @@ class SearchesTest {
     }
 
     @Test
+    fun searchesOfTheFirstVersionKeepTheKindTheyWereNarrowedDownTo() {
+        // As the app wrote them before there were filters to be made.
+        val file = temp.newFolder().resolve("searches.json")
+        file.writeText(
+            """{"saved":[{"text":"holiday","mode":"names","kind":"IMAGES"},{"text":"plain"}],
+               "recent":[{"text":"rep","match_case":true,"kind":"DOCUMENTS"},{"text":"all","kind":"ALL"},{"text":"in it","kind":"FOLDERS"}]}""",
+        )
+        val searches = Searches(file)
+        assertEquals(
+            listOf(KeptSearch("holiday", mode = SearchMode.NAMES, filter = "Images"), KeptSearch("plain")),
+            searches.saved,
+        )
+        assertEquals(
+            listOf(KeptSearch("rep", matchCase = true, filter = "Documents"), KeptSearch("all"), KeptSearch("in it", filter = "Folders")),
+            searches.recent,
+        )
+    }
+
+    @Test
+    fun searchesFollowAFilterThatIsCalledSomethingElse() {
+        val file = temp.newFolder().resolve("searches.json")
+        val searches = Searches(file)
+        searches.toggleSaved(KeptSearch("invoice", filter = "Documents"))
+        searches.remember(KeptSearch("holiday", filter = "Images"), firm = true)
+        searches.remember(KeptSearch("letter", filter = "Documents"), firm = true)
+        searches.renameFilter("Documents", "Papers")
+        for (now in listOf(searches, Searches(file))) {
+            assertEquals(listOf("Papers"), now.saved.map { it.filter })
+            assertEquals(listOf("Papers", "Images"), now.recent.map { it.filter })
+        }
+    }
+
+    @Test
     fun theyAreStillThereTheNextTime() {
         val file = temp.newFolder().resolve("searches.json")
         val first = Searches(file)
         first.remember(KeptSearch("Übersicht", matchCase = true), firm = true)
-        first.toggleSaved(KeptSearch("type:image holiday", mode = SearchMode.NAMES, kind = Kind.IMAGES))
+        first.toggleSaved(KeptSearch("type:image holiday", mode = SearchMode.NAMES, filter = "Images"))
 
         val second = Searches(file)
         assertEquals(first.recent, second.recent)

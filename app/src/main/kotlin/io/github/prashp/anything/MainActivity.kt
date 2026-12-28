@@ -19,6 +19,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -30,10 +31,13 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
+import io.github.prashp.anything.engine.Engine
 import io.github.prashp.anything.engine.SearchResult
 import io.github.prashp.anything.ui.AccessScreen
 import io.github.prashp.anything.ui.AnythingTheme
+import io.github.prashp.anything.ui.BinScreen
 import io.github.prashp.anything.ui.FailureScreen
+import io.github.prashp.anything.ui.FiltersScreen
 import io.github.prashp.anything.ui.FolderActions
 import io.github.prashp.anything.ui.FolderPicker
 import io.github.prashp.anything.ui.FoldersScreen
@@ -41,13 +45,15 @@ import io.github.prashp.anything.ui.HelpScreen
 import io.github.prashp.anything.ui.IndexSheet
 import io.github.prashp.anything.ui.OptionsActions
 import io.github.prashp.anything.ui.OptionsSheet
+import io.github.prashp.anything.ui.PagesScreen
 import io.github.prashp.anything.ui.RenameDialog
 import io.github.prashp.anything.ui.SearchActions
 import io.github.prashp.anything.ui.SearchScreen
+import io.github.prashp.anything.ui.TakenDialog
 import io.github.prashp.anything.ui.TextScreen
 
 /** What is on the screen besides the search. */
-private enum class Page { SEARCH, FOLDERS, HELP, PICK_FOLDER, PICK_LEFT_OUT }
+private enum class Page { SEARCH, FOLDERS, FILTERS, BIN, HELP, PICK_FOLDER, PICK_LEFT_OUT, PICK_DESTINATION }
 
 class MainActivity : ComponentActivity() {
     private val model: SearchViewModel by viewModels()
@@ -81,7 +87,7 @@ class MainActivity : ComponentActivity() {
             }
         }
         LaunchedEffect(Unit) {
-            model.messages.collect { Toast.makeText(this@MainActivity, it, Toast.LENGTH_SHORT).show() }
+            model.messages.collect { Toast.makeText(this@MainActivity, it, Toast.LENGTH_LONG).show() }
         }
         LaunchedEffect(state.ready) {
             if (state.ready) askForNotificationsOnce()
@@ -95,10 +101,31 @@ class MainActivity : ComponentActivity() {
         val previewOf = state.previewOf
         val selected = state.selected.values.toList()
 
+        // What was selected is forgotten when the app is stopped: then there
+        // is nothing left to delete, or to choose a folder for.
+        LaunchedEffect(selected.isEmpty()) {
+            if (selected.isEmpty()) {
+                confirmsDelete = false
+                if (page == Page.PICK_DESTINATION) page = Page.SEARCH
+            }
+        }
         when {
             !state.access -> AccessScreen(inSettings = Storage.askedInSettings, onAllow = ::askForAccess)
             state.failure != null -> FailureScreen(state.failure!!)
-            previewOf != null -> TextScreen(previewOf, state.preview, onBack = model::closeText)
+            previewOf != null && state.asPages -> key(previewOf.id) {
+                PagesScreen(
+                    result = previewOf,
+                    draw = { page, width, height -> model.drawPage(previewOf, page, width, height) },
+                    onShowText = { model.lookAsPages(false) },
+                    onBack = model::closePreview,
+                )
+            }
+            previewOf != null -> TextScreen(
+                previewOf,
+                state.preview,
+                onShowPages = { model.lookAsPages(true) },
+                onBack = model::closePreview,
+            )
             page == Page.FOLDERS -> FoldersScreen(
                 state,
                 FolderActions(
@@ -126,6 +153,34 @@ class MainActivity : ComponentActivity() {
                     onCancel = { page = Page.FOLDERS },
                 )
             }
+            page == Page.PICK_DESTINATION && selected.isNotEmpty() -> FolderPicker(
+                title = pluralStringResource(R.plurals.picker_move, selected.size, selected.size),
+                list = { Storage.folders(this, it, hidden = state.settings.indexHidden) },
+                onChoose = { folder ->
+                    page = Page.SEARCH
+                    model.move(selected, folder)
+                },
+                onCancel = { page = Page.SEARCH },
+                choose = R.string.picker_move_here,
+            )
+            page == Page.FILTERS -> FiltersScreen(
+                filters = state.filters,
+                query = state.query,
+                standard = Engine::standardFilters,
+                problems = Engine::filterProblems,
+                onChange = model::setFilters,
+                onBack = { page = Page.SEARCH },
+            )
+            page == Page.BIN -> {
+                LaunchedEffect(Unit) { model.lookIntoBin() }
+                BinScreen(
+                    items = state.bin,
+                    now = System.currentTimeMillis() / 1000,
+                    onRestore = model::restoreFromBin,
+                    onDeleteForGood = model::deleteForGood,
+                    onBack = { page = Page.SEARCH },
+                )
+            }
             page == Page.HELP -> HelpScreen(
                 onBack = { page = Page.SEARCH },
                 onExample = {
@@ -143,7 +198,9 @@ class MainActivity : ComponentActivity() {
                     SearchActions(
                         onQuery = model::setQuery,
                         onPutQuery = model::putQuery,
-                        onKind = model::setKind,
+                        onFilter = model::setFilter,
+                        onShowFilters = { page = Page.FILTERS },
+                        onTyping = model::typing,
                         onLoadMore = model::loadMore,
                         onOpen = ::open,
                         onToggleSaved = model::toggleSaved,
@@ -159,6 +216,7 @@ class MainActivity : ComponentActivity() {
                             model.clearSelection()
                         },
                         onDeleteSelected = { confirmsDelete = true },
+                        onMoveSelected = { page = Page.PICK_DESTINATION },
                         onCopyPaths = {
                             Opener.copyPaths(this, selected)
                             toast(resources.getQuantityString(R.plurals.paths_copied, selected.size, selected.size))
@@ -168,10 +226,18 @@ class MainActivity : ComponentActivity() {
                             if (Opener.showFolder(this, result.dir)) model.used(result)
                             model.clearSelection()
                         },
-                        onShowText = model::showText,
+                        onSearchInFolder = model::searchInFolder,
+                        onLook = {
+                            model.used(it)
+                            model.look(it)
+                        },
                         onRename = { renamed = it },
+                        onStopMoving = model::stopMoving,
+                        onUndo = model::undo,
+                        onDismissUndo = model::dismissUndo,
                         onShowOptions = { showsOptions = true },
                         onShowFolders = { page = Page.FOLDERS },
+                        onShowBin = { page = Page.BIN },
                         onShowIndex = { showsIndex = true },
                         onShowHelp = { page = Page.HELP },
                         onRescan = model::rescan,
@@ -215,12 +281,17 @@ class MainActivity : ComponentActivity() {
                 onDismiss = { renamed = null },
             )
         }
-        if (confirmsDelete) {
-            val files = selected.count { !it.isDir }
+        state.asksAbout?.let { TakenDialog(it, model::answerMove) }
+        if (confirmsDelete && selected.isNotEmpty()) {
             AlertDialog(
                 onDismissRequest = { confirmsDelete = false },
-                title = { Text(pluralStringResource(R.plurals.delete_title, files, files)) },
-                text = { Text(stringResource(R.string.delete_warning)) },
+                title = {
+                    Text(
+                        selected.singleOrNull()?.let { stringResource(R.string.delete_one, it.name) }
+                            ?: pluralStringResource(R.plurals.delete_title, selected.size, selected.size),
+                    )
+                },
+                text = { Text(stringResource(R.string.delete_warning, Engine.BIN_DAYS)) },
                 confirmButton = {
                     TextButton(onClick = {
                         confirmsDelete = false

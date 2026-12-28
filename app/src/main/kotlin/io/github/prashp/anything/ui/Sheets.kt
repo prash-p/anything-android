@@ -40,12 +40,15 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import io.github.prashp.anything.Order
 import io.github.prashp.anything.R
 import io.github.prashp.anything.SearchUiState
+import io.github.prashp.anything.engine.MovePlan
 import io.github.prashp.anything.engine.SearchMode
+import io.github.prashp.anything.engine.TakenAnswer
 
 /** What the sheet of search options asks to be done. */
 class OptionsActions(
@@ -158,6 +161,39 @@ fun RenameDialog(name: String, onRename: (String) -> Unit, onDismiss: () -> Unit
     )
 }
 
+/** Names are taken in the folder that files are moved to: what is to be done about them? */
+@Composable
+fun TakenDialog(plan: MovePlan, onAnswer: (TakenAnswer?) -> Unit) {
+    val taken = plan.taken
+    AlertDialog(
+        onDismissRequest = { onAnswer(null) },
+        title = { Text(pluralStringResource(R.plurals.taken_title, taken.size, taken.size)) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                val names = taken.take(TAKEN_SHOWN).joinToString("\n") { it.name }
+                val more = taken.size - TAKEN_SHOWN
+                Text(if (more > 0) names + "\n" + pluralStringResource(R.plurals.taken_more, more, more) else names)
+                Spacer(Modifier.height(12.dp))
+                val answers = buildList {
+                    add(TakenAnswer.KEEP_BOTH to R.string.taken_keep_both)
+                    add(TakenAnswer.REPLACE to R.string.taken_replace)
+                    // With no others to move, that would be to cancel.
+                    if (plan.count > taken.size) add(TakenAnswer.SKIP to R.string.taken_skip)
+                }
+                for ((answer, label) in answers) {
+                    TextButton(onClick = { onAnswer(answer) }, modifier = Modifier.fillMaxWidth()) {
+                        Text(text = stringResource(label), modifier = Modifier.fillMaxWidth())
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { onAnswer(null) }) { Text(stringResource(R.string.picker_cancel)) } },
+    )
+}
+
+/** So many names that are taken are listed; of the others, how many they are. */
+private const val TAKEN_SHOWN = 5
+
 /** What is in the index. */
 @Composable
 fun IndexSheet(state: SearchUiState, version: String, onDismiss: () -> Unit, onFolders: () -> Unit, onRescan: () -> Unit) {
@@ -200,6 +236,14 @@ fun IndexSheet(state: SearchUiState, version: String, onDismiss: () -> Unit, onF
                     },
                 ),
             )
+            if (!status.readsApart) {
+                Text(
+                    text = stringResource(R.string.index_reads_inside),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(vertical = 6.dp),
+                )
+            }
             status.indexError?.let {
                 Text(text = it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
             }

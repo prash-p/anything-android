@@ -1,0 +1,33 @@
+# fontdb 0.24.0 (https://github.com/RazrFalcon/fontdb, MIT), with the fonts
+# of Android: see README.md next to this file. Used in its place by the
+# [patch.crates-io] of ../Cargo.toml.
+[package]
+name = "fontdb"
+version = "0.24.0"
+edition = "2018"
+rust-version = "1.71"
+authors = ["Yevhenii Reizner <razrfalcon@gmail.com>"]
+description = "A simple, in-memory font database with CSS-like queries."
+license = "MIT"
+repository = "https://github.com/RazrFalcon/fontdb"
+publish = false
+
+[features]
+default = ["std", "fs", "memmap", "fontconfig"]
+std = []
+fs = ["std"]
+memmap = ["fs", "memmap2"]
+fontconfig = ["fontconfig-parser", "fs"]
+
+[dependencies]
+log = "0.4"
+slotmap = { version = "1.0.6", default-features = false }
+tinyvec = { version = "1.6.0", features = ["alloc"] }
+memmap2 = { version = "0.9", optional = true }
+
+[target.'cfg(all(unix, not(any(target_os = "macos", target_os = "android"))))'.dependencies]
+fontconfig-parser = { version = "0.5", optional = true, default-features = false }
+
+[lints.rust]
+# The code is as published.
+deprecated = "allow"
