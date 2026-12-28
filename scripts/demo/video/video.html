@@ -89,16 +89,6 @@
     border: 2.5px solid #FFD560; box-shadow: 0 0 18px rgba(255,200,61,.6); opacity: 0;
   }
 
-  /* A picture that was found, beside the phone. */
-  .card {
-    position: absolute; left: 0; top: 0; border-radius: 14px; overflow: hidden; background: #111;
-    box-shadow: 0 0 0 1px rgba(255,255,255,.22), 0 30px 70px rgba(0,0,0,.6), 0 0 90px rgba(79,91,240,.35);
-    transform-origin: 50% 50%; visibility: hidden;
-  }
-  .card img { display: block; width: 100%; }
-  .card .mark { border-width: 3px; }
-  .card .tag { font-size: 14px; }
-
   /* Words. */
   #caption { position: absolute; left: 56px; top: 126px; width: 600px; }
   #caption h1 {
@@ -191,10 +181,6 @@
     </div></div>
   </div>
 
-  <div class="layer" id="side">
-    <div class="card" id="card1"><img alt=""><div class="mark"></div></div>
-    <div class="card" id="card2"><img alt=""><div class="mark"></div></div>
-  </div>
   <div class="layer" id="words">
     <div id="brand"></div>
     <div id="chips"></div>
@@ -221,9 +207,8 @@
 // What render.js fills in: the drawing of the icon; the pictures of the
 // app by their names ("lisbon-3"), each with the colours at its top and
 // bottom; where things are in them ("in-name": x, y, width, height, in
-// dots of the pictures); how many such dots are one dp; and the pictures
-// that were found, to show beside the phone.
-const film = window.film || { logo: "", pictures: {}, places: {}, density: 2.625, files: 0, clock: "9:41", found: {} };
+// dots of the pictures); and how many such dots are one dp.
+const film = window.film || { logo: "", pictures: {}, places: {}, density: 2.625, files: 0, clock: "9:41" };
 const $ = (id) => document.getElementById(id);
 
 // ---------------------------------------------------------------- the time
@@ -375,12 +360,11 @@ reel.push([0, "start"]);
 const lisbonTyped = typed("lisbon", S.instant + 2.0, 0.27);
 S.text = lisbonTyped + 4.7;
 
-// A touch that stays selects a result; its menu shows the text of the
-// file, and the arrows there step from match to match.
+// A touch that stays selects a result; the eye shows it in the app. This
+// one is shown as its text, and the arrows there step from match to match.
 const T = S.text;
 const selected = hold(T + 0.35, "text-hold", "text-selected");
-tap(selected + 0.7, "text-more", "text-menu");
-const page = tap(selected + 1.45, "text-line", "text-1");
+const page = tap(selected + 1.3, "text-look", "text-1");
 const steps = [2, 3, 4, 5].map((match, n) => tap(page + 1.25 + n * 0.72, `text-next-${match}`, `text-${match}`));
 S.photos = steps[3] + 1.5;
 
@@ -388,10 +372,15 @@ S.photos = steps[3] + 1.5;
 const P = S.photos;
 reel.push([P - 0.35, blank("photo")]);
 const photoTyped = typed("photo", P + 0.5, 0.115);
-const chat = photoTyped + 3.7;
-emptied(chat - 0.25, "chat");
-const chatTyped = typed("chat", chat + 0.3, 0.115);
-S.mistakes = chatTyped + 3.4;
+// The photograph is looked at in the app, which has marked the words on it.
+const photoHeld = hold(photoTyped + 1.5, "photo-hold", "photo-selected");
+const photoSeen = tap(photoHeld + 0.7, "photo-look", "photo-page");
+const chat = photoSeen + 3.3;
+reel.push([chat - 0.35, blank("chat")]);
+const chatTyped = typed("chat", chat + 0.4, 0.115);
+const chatHeld = hold(chatTyped + 1.3, "chat-hold", "chat-selected");
+const chatSeen = tap(chatHeld + 0.7, "chat-look", "chat-page");
+S.mistakes = chatSeen + 2.8;
 
 // A word that is misspelt: found all the same. And one that is found as
 // it was typed, where another spelling finds more.
@@ -420,7 +409,10 @@ const helped = tap(W + 1.15, "help-line", "help");
 const either = tap(helped + 1.7, "help-example", "either");
 emptied(either + 1.9, "filters");
 const filtersTyped = typed("filters", either + 2.15, 0.06);
-S.options = filtersTyped + 2.4;
+// Such a search can have a name and be a filter: the page of them.
+tap(filtersTyped + 1.9, "keep-more", "keep-menu");
+const filters = tap(filtersTyped + 2.6, "keep-line", "filters-page");
+S.options = filters + 2.9;
 
 // How a search is meant, and the order of what it finds: a sheet.
 const O = S.options;
@@ -439,22 +431,26 @@ S.rank = sheetGone + 1.2;
 const R = S.rank;
 reel.push([R - 0.3, blank("rank")]);
 const rankTyped = typed("rank", R + 0.35, 0.09);
-const opened = tap(rankTyped + 1.4, "rank-open", "rank-opened");
-emptied(opened + 0.95, "again");
-const againTyped = typed("again", opened + 1.2, 0.075);
+const rankHeld = hold(rankTyped + 1.3, "rank-hold", "rank-selected");
+const opened = tap(rankHeld + 0.7, "rank-look", "rank-page");
+// Back, with the button of the phone.
+const closed = opened + 2.3;
+reel.push([closed, "rank-back"]);
+emptied(closed + 0.6, "again");
+const againTyped = typed("again", closed + 0.85, 0.075);
 S.several = againTyped + 2.2;
 
-// Several at once: one is held, the others are touched; and their menu,
-// of which a line is touched.
+// Several at once: one is held, another is touched. They are deleted,
+// which is into a bin, and taken back.
 const V = S.several;
 reel.push([V - 0.3, blank("several")]);
 const severalTyped = typed("several", V + 0.3, 0.08);
 const first = hold(severalTyped + 0.5, "chosen-hold", "chosen-1");
-tap(first + 0.6, "chosen-touch-2", "chosen-2");
-const third = tap(first + 1.1, "chosen-touch-3", "chosen-3");
-const menu = tap(third + 2.2, "chosen-more", "chosen-menu");
-const copied = tap(menu + 1.5, "chosen-line", "chosen-copied");
-S.searches = copied + 0.7;
+const second = tap(first + 0.7, "chosen-touch-2", "chosen-2");
+const asked = tap(second + 2.2, "bin-touch", "bin-asks");
+const binned = tap(asked + 2.0, "bin-delete", "bin-deleted");
+const undone = tap(binned + 2.3, "bin-undo", "bin-back");
+S.searches = undone + 2.0;
 
 // Searches to come back to: one is kept with the star; it and the last
 // ones are under the empty box, and one of them is searched for again.
@@ -524,13 +520,21 @@ const TOP = view(217.5, 0, 1.25, 962, 34);
 const LOW = view(217.5, 918, 1.25, 962, 690);
 // The middle of the first screen.
 const MIDDLE = view(217.5, 500, 1.2, 962, 360);
+// A page as it looks, all of it under the bar with its name.
+const PAGE = view(217.5, 400, 0.95, 962, 360);
+// A dialog in the middle of the screen and what is said at its bottom.
+const BELOW = view(217.5, 918, 1.1, 962, 690);
 const camera = [
   [0, WHOLE],
   [S.instant + 0.9, WHOLE], [S.instant + 1.8, TOP],
   [steps[2] - 0.15, TOP], [steps[2] + 0.6, LOW],
   [P - 0.6, LOW], [P + 0.25, TOP],
+  [photoSeen - 0.05, TOP], [photoSeen + 0.75, PAGE],
+  [chat - 0.6, PAGE], [chat + 0.25, TOP],
   [sheet - 0.1, TOP], [sheet + 0.7, LOW],
   [sheetGone - 0.1, LOW], [sheetGone + 0.7, TOP],
+  [asked - 0.1, TOP], [asked + 0.7, BELOW],
+  [undone + 0.3, BELOW], [undone + 1.1, TOP],
   [swiped, TOP], [swiped + 0.8, LOW],
   [F - 0.45, LOW], [F + 0.45, MIDDLE],
   [allowed + 0.15, MIDDLE], [allowed + 1.0, TOP],
@@ -540,27 +544,29 @@ const camera = [
 
 // Words beside the phone: [from, to, title, lines below]. In a title, *…*
 // is set in gold and _…_ in blue.
-const photoName = film.found.photo ? film.found.photo.name : "The photo";
 const many = Number(film.files).toLocaleString("en-US");
 const captions = [
   [S.instant + 0.5, lisbonTyped + 1.2, "Results on *every keystroke.*", "Type, and the list is already there."],
   [lisbonTyped + 1.4, T - 0.25, "Names _and_ contents, *together.*", "One box for file names, folders and the text inside documents."],
-  [T + 0.05, page - 0.1, "Touch and hold *for more.*", "Share it, show it in its folder, rename it. Or read it right here."],
+  [T + 0.05, page - 0.1, "Touch and hold *for more.*", "Share it, move it, rename it. Or look at it right here: that is the eye."],
   [page + 0.1, P - 0.3, "See *where the words are.*", "The text of the file, with every match marked. The arrows step from one to the next."],
   [P + 0.1, photoTyped + 0.5, "Reads *photos and screenshots,* too.", "Receipts, letters, signs, chats: the words in a picture are read on the phone itself."],
-  [photoTyped + 0.7, chat - 0.3, "Found *in a photograph.*", `${photoName} is a picture of a receipt.`],
+  [photoTyped + 0.7, photoSeen - 0.1, "Found *in a photograph.*", "The words are on a receipt that somebody photographed."],
+  [photoSeen + 0.1, chat - 0.35, "Marked *on the picture.*", "Photos, scans and PDFs are shown as they look, with the words where they are."],
   [chat + 0.1, M - 0.3, "The password *somebody sent you.*", "It is in a screenshot of a chat. Type what it said."],
   [M + 0.1, meant - 0.3, "Forgives *typing mistakes.*", "“insurence” finds “insurance”, and says so."],
   [meant + 0.1, K - 0.3, "Or asks: *did you mean…?*", "Where a word finds little as it was typed, and more in another spelling."],
   [K + 0.1, W - 0.3, "One touch for *a kind of file.*", "The newest photos, documents or recordings, before a word is typed."],
   [W + 0.1, either - 0.15, "*Powerful* when you need it.", "The search language of the desktop program, and a page that says how."],
   [either + 0.05, either + 1.8, "Touch *an example.*", "budget | forecast finds either of the two."],
-  [either + 2.0, O - 0.3, "Filters, phrases, *dates.*", "Here: what is in the camera folder and larger than 100 MB."],
+  [either + 2.0, filters - 0.1, "Folders, sizes, *dates.*", "Here: what is in the camera folder and larger than 100 MB."],
+  [filters + 0.1, O - 0.3, "Filters *of your own.*", "Give a search a name, and it is one touch away, like Documents and Images."],
   [O + 0.1, R - 0.3, "Only names. *Newest first.*", "Match case, whole words and regular expressions are one sheet away."],
-  [R + 0.05, opened + 0.8, "What you open *comes first.*", "Anything remembers the files you open from it. Here: the report of 2024."],
-  [opened + 1.0, V - 0.3, "Next time, *it leads.*", "Of matches that are as good, what you opened before is listed first."],
-  [V + 0.05, menu - 0.2, "Several *at once.*", "Touch and hold one, then touch the others. Share them or delete them together."],
-  [menu + 0.05, H - 0.3, "Or copy *where they are.*", "The paths of all of them, for a message or a note."],
+  [R + 0.05, closed + 0.35, "What you open *comes first.*", "Anything remembers what you look at and open. Here: the report of 2024."],
+  [closed + 0.55, V - 0.3, "Next time, *it leads.*", "Of matches that are as good, what you opened before is listed first."],
+  [V + 0.05, asked - 0.2, "Several *at once.*", "Touch and hold one, then touch the others. Share, move or delete them together."],
+  [asked + 0.05, binned + 0.25, "Deleted *into a bin.*", "Nothing is gone at once: for 30 days it can be put back."],
+  [binned + 0.45, H - 0.3, "Or *undo it* right away.", "One touch, and both are back where they were."],
   [H + 0.05, recalled - 0.1, "A star *keeps a search.*", "For good, until the star comes off."],
   [recalled + 0.15, I - 0.3, "Searches *to come back to.*", "Saved and recent ones wait under the empty box. One touch searches again."],
   [I + 0.1, facts - 0.2, "*You choose* the folders.", "Add some, leave some out. The reading of files and of pictures can be switched off."],
@@ -583,11 +589,16 @@ const lines = (from, to, under, inset = 10) => {
 const marks = [
   [lisbonTyped + 1.8, T - 0.4, "in-name", "in the name", 1, "right"],
   [lisbonTyped + 2.3, T - 0.4, "in-text", "inside the file", 2, "below"],
+  [selected + 0.3, page - 0.05, "text-look", "look at it here", 1, "below", 0],
+  [photoSeen + 1.0, chat - 0.55, "photo-page-marked", "the words", 2, "right", 7],
+  [chatSeen + 0.9, M - 0.5, "chat-page-marked", "", 1, "", 7],
   [mistakeTyped + 0.5, meant - 0.45, "mistake-said", "", 1],
   [meantTyped + 0.5, taken + 0.05, "meant-touch", "", 2, "", -6],
-  [opened - 0.9, opened + 0.75, "rank-open", "opened", 1, "right"],
+  [filters + 0.8, O - 0.45, "filter-add", "a new one", 1, "below", 2],
+  [rankTyped + 0.35, rankHeld + 0.45, "rank-hold", "second", 1, "right"],
   [againTyped + 0.5, V - 0.4, "again-first", "first now", 2, "right"],
-  [third + 0.6, menu - 0.3, across("chosen-share", "chosen-delete"), "for all three", 1, "below", -4],
+  [second + 0.6, asked - 0.25, across("chosen-share", "chosen-delete"), "for both", 1, "below", -4],
+  [binned + 0.7, undone + 0.05, across("bin-said", "bin-undo"), "", 2, "", 8],
   [recalled + 0.6, again - 0.2, "recall-saved", "kept", 2, "right"],
   [swiped + 1.1, facts - 0.25, lines("folders-inside", "folders-pictures", 130), "", 1, "", 0],
   [facts + 0.6, F - 0.75, line("facts-changes", 44), "", 2],
@@ -605,27 +616,9 @@ for (const kind of ["PDF", "Word", "Excel", "PowerPoint", "OpenDocument", "RTF",
 }
 const chips = [...$("chips").children];
 const chipsShown = [lisbonTyped + 2.6, T - 0.35];
-// Where a picture beside the phone has its middle.
-const HOME = [306, 524];
-
-// The pictures that were found, beside the phone: [the card, from, to,
-// the picture, its width and height on the film, how much of its height
-// is shown, the words in it (in parts of its width and height), the place
-// on the phone that it comes from].
-const cards = [
-  [$("card1"), photoTyped + 0.75, chat - 0.4, film.found.photo, 264, 352, 1, [0.262, 0.358, 0.3, 0.054], "photo-row"],
-  [$("card2"), chatTyped + 0.75, M - 0.45, film.found.chat, 264, 352, 0.615, [0.03, 0.228, 0.735, 0.092], "chat-row"],
-];
-for (const [card, , , found, wide, high] of cards) {
-  if (!found) continue;
-  card.querySelector("img").src = found.src;
-  card.style.width = wide + "px";
-  card.style.height = high + "px";
-}
-
 // Moments at which the picture changes with a bang: light, and lines that
 // rush past.
-const bangs = [S.instant, S.text, S.photos, S.mistakes, S.kinds, S.power, S.options, S.rank, S.several, S.searches,
+const bangs = [S.instant, S.text, S.photos, chat, S.mistakes, S.kinds, S.power, S.options, S.rank, S.several, S.searches,
   S.first, S.index, S.light, S.end];
 const streaks = [];
 for (let i = 0; i < 26; i++) {
@@ -791,29 +784,6 @@ window.seek = async function (t) {
     chip.style.transform = `translateY(${move(t, from, from + 0.5, 26, 0, ease.back)}px)`;
   });
 
-  // A picture that was found comes out of its line on the phone.
-  for (const [card, from, to, found, wide, high, part, said, place] of cards) {
-    const on = found ? shown(t, from, from + 0.3, to, to + 0.3) : 0;
-    card.style.visibility = on > 0 ? "visible" : "hidden";
-    if (on <= 0) continue;
-    const [px, py, pw, ph] = where(place);
-    const start = [x + (12 + px + pw / 2) * scale, y + (42 + py + ph / 2) * scale];
-    const k = move(t, from, from + 0.7, 0, 1, ease.out);
-    const size = move(t, from, from + 0.75, 0.12, 1, ease.back);
-    const gone = move(t, to, to + 0.3, 0, 1, ease.in);
-    card.style.opacity = on;
-    card.style.transform = `translate(${start[0] + (HOME[0] - start[0]) * k - wide / 2}px, ${start[1] + (HOME[1] - start[1]) * k - high / 2 + gone * 40}px) scale(${size}) rotate(${-3 * k}deg)`;
-    const picture = card.querySelector("img");
-    const whole = high / part;
-    picture.style.height = whole + "px";
-    picture.style.objectFit = "cover";
-    const mark = card.querySelector(".mark");
-    const lit = move(t, from + 0.9, from + 1.25, 0, 1, ease.out);
-    const grow = move(t, from + 0.9, from + 1.35, 12, 0, ease.out) + 3;
-    Object.assign(mark.style, { left: said[0] * wide - grow + "px", top: said[1] * whole - grow + "px",
-      width: said[2] * wide + 2 * grow + "px", height: said[3] * whole + 2 * grow + "px", opacity: lit });
-  }
-
   // Words, and the name in the corner.
   caption(t);
   $("brand").style.opacity = shown(t, S.instant + 0.4, S.instant + 1.0, S.end - 0.3, S.end);
@@ -853,8 +823,7 @@ window.seek = async function (t) {
     streak.el.style.transform = `translate(${-streak.w + place * (1280 + 2 * streak.w)}px, ${streak.y}px)`;
   }
 
-  const drawn = [...seen, ...cards.map(([card]) => card.querySelector("img")).filter((picture) => picture.src)];
-  await Promise.all(drawn.filter(Boolean).map((picture) => picture.decode().catch(() => {})));
+  await Promise.all(seen.filter(Boolean).map((picture) => picture.decode().catch(() => {})));
   await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
 };
 window.filmLength = LENGTH;

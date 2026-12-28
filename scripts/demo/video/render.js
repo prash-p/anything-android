@@ -48,9 +48,6 @@ const address = (file) => pathToFileURL(path.join(from, file)).href;
     density: index.density,
     files: index.files,
     clock: index.clock,
-    // The pictures that were found, to show beside the phone.
-    found: Object.fromEntries(Object.entries(index.found || {})
-      .map(([key, { file, name }]) => [key, { src: address(file), name }])),
   };
   console.log(`${Object.keys(film.pictures).length} pictures of the app`);
   const browser = await chromium.launch();

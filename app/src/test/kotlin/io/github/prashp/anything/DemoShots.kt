@@ -2,6 +2,8 @@ package io.github.prashp.anything
 
 import android.Manifest
 import android.app.Application
+import android.graphics.Bitmap
+import android.os.Build
 import android.os.Looper
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.hasContentDescription
@@ -26,6 +28,8 @@ import io.github.prashp.anything.engine.PageReader
 import io.github.prashp.anything.engine.SearchMode
 import io.github.prashp.anything.engine.SearchResult
 import java.io.File
+import java.nio.Buffer
+import java.nio.ByteBuffer
 import java.text.SimpleDateFormat
 import java.time.Duration
 import java.util.Date
@@ -44,7 +48,12 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.Implementation
+import org.robolectric.annotation.Implements
+import org.robolectric.shadow.api.Shadow
 import org.robolectric.shadows.ShadowEnvironment
+import org.robolectric.shadows.ShadowNativeBitmap
+import org.robolectric.util.ReflectionHelpers.ClassParameter
 
 /**
  * Takes the pictures of the demo video (`scripts/demo`): the app itself,
@@ -57,9 +66,11 @@ import org.robolectric.shadows.ShadowEnvironment
  * it. Left out of the tests unless Gradle is told where the pictures go:
  * `-Panything.demo=<folder>`.
  *
- * Two things are not the phone's. Nothing shows a keyboard here. And the
+ * Three things are not the phone's. Nothing shows a keyboard here. The
  * text in pictures is read by Tesseract ([TesseractReader]): ML Kit, which
- * reads it in the app, runs on a device only.
+ * reads it in the app, runs on a device only. And a bitmap of the tests
+ * has its colours in another order than one of a phone, which
+ * [PhoneBitmap] makes up for.
  *
  * Android 10, where the app has its own colours and is given access in a
  * dialog; the screen is that of a phone, less the bars of the system at
@@ -67,7 +78,7 @@ import org.robolectric.shadows.ShadowEnvironment
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [29], qualifiers = "w411dp-h840dp-night-420dpi")
+@Config(sdk = [29], qualifiers = "w411dp-h840dp-night-420dpi", shadows = [PhoneBitmap::class])
 class DemoShots {
     @get:Rule
     val compose = createEmptyComposeRule()
@@ -84,7 +95,6 @@ class DemoShots {
     private var taken = 0
     private val pictures = LinkedHashMap<String, JsonObject>()
     private val places = LinkedHashMap<String, JsonArray>()
-    private val found = LinkedHashMap<String, JsonObject>()
 
     @After
     fun close() {
@@ -132,6 +142,16 @@ class DemoShots {
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(millis))
         compose.mainClock.advanceTimeBy(millis)
         settle()
+    }
+
+    /** Let time pass until something is so: the app looks every two seconds whether its index has changed. */
+    private fun until(millis: Long = 60_000, so: () -> Boolean) {
+        val end = System.currentTimeMillis() + millis
+        while (!so()) {
+            check(System.currentTimeMillis() < end) { "waited $millis ms in vain" }
+            pass(500)
+            Thread.sleep(20)
+        }
     }
 
     /** A picture of the screen, with everything that is on it: menus, sheets and dialogs too. */
@@ -208,11 +228,51 @@ class DemoShots {
         touch("$name-line", text(line))
     }
 
-    /** A picture that was found is for the video to show beside the phone. */
-    private fun found(key: String, row: SearchResult) {
-        val copy = "found-$key.${row.name.substringAfterLast('.')}"
-        File(row.path).copyTo(File(out, copy))
-        found[key] = JsonObject(mapOf("file" to JsonPrimitive(copy), "name" to JsonPrimitive(row.name)))
+    /**
+     * Look at a result in the app: it is held, and the eye is touched. A
+     * picture of its first page, and where on it the app has marked what
+     * was searched for.
+     */
+    private fun look(name: String, row: SearchResult) {
+        hold("$name-hold", text(row.name))
+        shot("$name-selected")
+        touch("$name-look", described("Look at it here"))
+        settle(60_000) { compose.onAllNodes(hasContentDescription("Page 1")).fetchSemanticsNodes().isNotEmpty() }
+        compose.mainClock.advanceTimeBy(300)
+        shot("$name-page")
+        place("$name-picture", described("Page 1"))
+        marked("$name-page")
+        back()
+        shot("$name-back")
+    }
+
+    /**
+     * Where the app has marked words on the page of a picture: the box
+     * around what is in the colours of its marker (yellow, and orange for
+     * the match that is the current one), which are no colours of paper.
+     */
+    private fun marked(name: String) {
+        val picture = ImageIO.read(File(out, (pictures[name]!!["file"] as JsonPrimitive).content))
+        var left = picture.width
+        var top = picture.height
+        var right = -1
+        var bottom = -1
+        for (y in 160 until picture.height) {
+            for (x in 0 until picture.width) {
+                val colour = picture.getRGB(x, y)
+                val red = colour shr 16 and 0xff
+                val green = colour shr 8 and 0xff
+                val blue = colour and 0xff
+                if (red > 225 && green in 130..235 && blue in 40..120 && red - green > 15) {
+                    left = minOf(left, x)
+                    top = minOf(top, y)
+                    right = maxOf(right, x)
+                    bottom = maxOf(bottom, y)
+                }
+            }
+        }
+        check(right >= left) { "nothing is marked in $name" }
+        places["$name-marked"] = JsonArray(listOf(left, top, right - left + 1, bottom - top + 1).map { JsonPrimitive(it) })
     }
 
     /** The files of the results on the screen, in their order. */
@@ -264,9 +324,7 @@ class DemoShots {
         // The text of a file, and from match to match in it.
         hold("text-hold", text("Lisbon itinerary.docx"))
         shot("text-selected")
-        touch("text-more", described("More"))
-        shot("text-menu")
-        touch("text-line", text("Show text"))
+        touch("text-look", described("Look at it here"))
         settle(20_000) { state.preview != null }
         compose.mainClock.advanceTimeBy(200)
         shot("text-1")
@@ -281,14 +339,12 @@ class DemoShots {
         // The words in a photograph, and in a screenshot.
         clear("photo")
         type("photo", "pastel de nata")
-        place("photo-row", text(files().first().name))
-        found("photo", files().first())
         pass()
+        look("photo", files().first())
         clear("chat")
         type("chat", "wifi password")
-        place("chat-row", text(files().first().name))
-        found("chat", files().first())
         pass()
+        look("chat", files().first())
 
         // A word that is misspelt: found all the same; and another spelling offered.
         clear("mistake")
@@ -321,6 +377,18 @@ class DemoShots {
         clear("filters")
         type("filters", "in:camera size:>100mb")
 
+
+        // A search with a name is a filter: the page they are on. (A new
+        // one is not made here: a box to type into, in a window of its
+        // own, never comes to rest in these tests.)
+        menu("keep", "Filters…")
+        shot("filters-page")
+        place("filter-add", text("Add"))
+        place("filter-first", text("Documents"))
+        place("filter-last", text("folder:"))
+        back()
+        shot("filter-back")
+
         // How a search is meant, and the order of what it finds.
         clear("options")
         type("options", "report")
@@ -344,29 +412,39 @@ class DemoShots {
         clear("rank")
         type("rank", "annual report")
         val second = files()[1].name
-        touch("rank-open", text(second))
-        shot("rank-opened")
+        look("rank", files()[1])
         clear("again")
         type("again", "annual report")
         check(files().first().name == second) { "$second was opened, and does not lead" }
         place("again-first", text(second))
 
-        // Several at once, and what can be done with them.
+        // Several at once, and what can be done with them. (Not the first
+        // of the list: when that is gone and back again, the list begins
+        // below it, as it does on a phone.)
         clear("several")
         type("several", "invoice")
-        val chosen = files().take(3).map { it.name }
+        val chosen = files().drop(1).take(2).map { it.name }
         hold("chosen-hold", text(chosen[0]))
         shot("chosen-1")
         touch("chosen-touch-2", text(chosen[1]))
         shot("chosen-2")
-        touch("chosen-touch-3", text(chosen[2]))
-        shot("chosen-3")
         place("chosen-share", described("Share"))
         place("chosen-delete", described("Delete"))
-        touch("chosen-more", described("More"))
-        shot("chosen-menu")
-        touch("chosen-line", text("Copy paths"))
-        shot("chosen-copied")
+
+        // They are deleted: into the bin. And taken back.
+        val all = state.results!!.total
+        touch("bin-touch", described("Delete"))
+        shot("bin-asks")
+        touch("bin-delete", text("Delete"))
+        until { state.undo != null && state.results?.total == all - 2 }
+        answered()
+        shot("bin-deleted")
+        place("bin-said", text("in the bin", substring = true))
+        touch("bin-undo", text("Undo"))
+        until { state.results?.total == all && engine!!.waitIdle(50) }
+        answered()
+        check(files().drop(1).take(2).map { it.name } == chosen) { "what was taken back is not where it was in the list" }
+        shot("bin-back")
 
         // Searches to come back to: one is kept, the others are remembered.
         touch("star", described("Keep this search"))
@@ -429,7 +507,6 @@ class DemoShots {
                 "files" to JsonPrimitive(state.status.entries),
                 // The time of day, for the clock of the phone: the newest files are of today.
                 "clock" to JsonPrimitive(SimpleDateFormat("h:mm", Locale.US).format(Date())),
-                "found" to JsonObject(found),
                 "pictures" to JsonObject(pictures),
                 "places" to JsonObject(places),
             ),
@@ -475,5 +552,37 @@ class TesseractReader : PageReader {
         } finally {
             page.delete()
         }
+    }
+}
+
+/**
+ * A bitmap that takes bytes the way a phone's does: red first, then green,
+ * blue and how opaque. The engine draws its pages in that order, and the
+ * app hands them to a bitmap as they are. On a phone that is right. The
+ * bitmaps of these tests, on a computer, have blue first, so that a page
+ * would be shown with its red and its blue exchanged: here they are
+ * exchanged once more on the way in. Only for the app's screens, though:
+ * the pictures of these tests are made with the same call, from bytes
+ * that are in the order of the computer.
+ */
+@Implements(value = Bitmap::class, minSdk = Build.VERSION_CODES.O, isInAndroidSdk = false, callNativeMethodsByDefault = true)
+class PhoneBitmap : ShadowNativeBitmap() {
+    @Implementation
+    protected fun copyPixelsFromBuffer(source: Buffer) {
+        var given = source
+        val byTheApp = Throwable().stackTrace.any { it.className.startsWith("io.github.prashp.anything.ui.") }
+        if (byTheApp && source is ByteBuffer && realBitmap.config == Bitmap.Config.ARGB_8888) {
+            val pixels = source.duplicate()
+            val exchanged = ByteBuffer.allocate(pixels.remaining())
+            while (pixels.remaining() >= 4) {
+                val red = pixels.get()
+                val green = pixels.get()
+                val blue = pixels.get()
+                exchanged.put(blue).put(green).put(red).put(pixels.get())
+            }
+            exchanged.flip()
+            given = exchanged
+        }
+        Shadow.directlyOn<Any?, Bitmap>(realBitmap, Bitmap::class.java, "copyPixelsFromBuffer", ClassParameter.from(Buffer::class.java, given))
     }
 }

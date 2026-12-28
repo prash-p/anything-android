@@ -9,22 +9,30 @@ purpose. What the screens say — the results and where the words are in
 them, the numbers of files, the searches that are remembered — is what the
 app said. Every picture is of what the touch or the letter before it did.
 
-What the video is not, since the app has not been run on a phone yet
-(see *Where it stands* in the README):
+What the video is not:
 
-- **The screens were drawn on a computer**, by the test `DemoShots`, the
-  way `ScreensTest` draws them (Robolectric), only with the whole app
-  running behind them. So the times in the line under the search box are a
-  computer's, and the video says nothing of how fast a phone is.
+- **The screens were drawn on a computer, not filmed on a phone**, by the
+  test `DemoShots`, the way `ScreensTest` draws them (Robolectric), only
+  with the whole app running behind them. So the times in the line under
+  the search box are a computer's, and the video says nothing of how fast
+  a phone is.
 - **The text in the pictures was read by Tesseract.** On a phone it is ML
   Kit, which does not run on a computer; Tesseract stands in for it behind
   the same interface (`PageReader`). What was found in the photographed
-  receipt, the screenshot of a chat and the scanned letter is what
-  Tesseract read there.
+  receipt, the screenshot of a chat and the scanned letter, and where the
+  app has marked it on them, is what Tesseract read there.
+- **The colours of a page are put in the order of a phone.** The engine
+  draws a page with its red first, which is how a bitmap of a phone takes
+  it; a bitmap of these tests, on a computer, has its blue first.
+  `PhoneBitmap` in `DemoShots.kt` exchanges the two on the way in, so that
+  a photograph looks in the video as it looks in the app on a phone.
 - **The phone is drawn**: the case around the pictures, the bars of the
-  system above and below them, and the finger. No keyboard is shown. The
-  file that is opened in the scene "What you open comes first" opens in
-  another app, which is not shown either.
+  system above and below them, and the finger. No keyboard is shown, and
+  no touch where a page is left with the phone's own button for going
+  back.
+- **No filter is made.** The page of the filters is shown, the dialog that
+  makes a new one is not: a box to type into in a dialog never comes to
+  rest in these tests.
 - **The first reading of the storage is shown faster than it was**, and
   says so. It is shown towards the end, though it happened first.
 - **The photos, videos and music of the storage are stand-ins**: the
@@ -62,9 +70,12 @@ What the video is not, since the app has not been run on a phone yet
    minutes, most of them for reading the storage. Without
    `-Panything.demo` the test is not among the tests. Beside the pictures
    it writes `pictures.json`: which picture is which, the colours at the
-   top and the bottom of each, where on the screen the things are that
-   the video touches or puts a frame around, and the two pictures that
-   were found, for the video to show beside the phone.
+   top and the bottom of each, and where on the screen the things are that
+   the video touches or puts a frame around.
+
+   Two results of the search for "invoice" are deleted on the way, into
+   the bin of the app, and taken back; a storage that a run was stopped in
+   may have them in `.AnythingBin`, and is best made anew.
 
 3. **The video.** `video/video.html` is the video as a page: where
    everything is at which moment. `video/render.js` opens it in a browser,
