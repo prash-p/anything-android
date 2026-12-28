@@ -534,7 +534,8 @@ fn row(
         id: info.id,
         is_dir: info.is_dir,
         size: info.size,
-        mtime: info.mtime,
+        // The engine counts in nanoseconds.
+        mtime: info.mtime.div_euclid(1_000_000_000),
         category: category_name(info.category),
         by_name: flags & HIT_NAME != 0,
         by_content: flags & HIT_CONTENT != 0,
@@ -669,6 +670,22 @@ mod tests {
             .map(|unit| char::from_u32(unit as u32).unwrap())
             .collect();
         assert_eq!(marked, "holiday");
+    }
+
+    #[test]
+    fn a_result_says_when_its_file_was_changed_in_seconds() {
+        let (dir, session) = indexed(&[("letter.txt", "Dear all")]);
+        let changed = std::time::UNIX_EPOCH + std::time::Duration::from_millis(1_700_000_000_750);
+        fs::File::options()
+            .write(true)
+            .open(dir.path().join("docs/letter.txt"))
+            .unwrap()
+            .set_modified(changed)
+            .unwrap();
+        session.rescan();
+        assert!(session.wait_idle(60_000), "indexing takes too long");
+        let page = session.search(&request("letter"), 0, 50).unwrap().unwrap();
+        assert_eq!(page.results[0].mtime, 1_700_000_000);
     }
 
     #[test]
