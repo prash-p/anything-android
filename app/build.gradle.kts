@@ -234,10 +234,26 @@ val cargoHostBuild = tasks.register<Exec>("cargoHostBuild") {
     outputs.dir(nativeDir.dir("target/debug"))
 }
 
+/**
+ * Where the pictures of the demo video go (see scripts/demo):
+ * `-Panything.demo=<folder>` has DemoShots take them. Without it that
+ * class is no test: it needs a storage that was made for it, and takes
+ * minutes.
+ */
+val demoPictures: String? = providers.gradleProperty("anything.demo").orNull
+
 tasks.withType<Test>().configureEach {
     dependsOn(cargoHostBuild)
     systemProperty("java.library.path", nativeDir.dir("target/debug").asFile.absolutePath)
     systemProperty("anything.worker", nativeDir.file("target/debug/anything-worker").asFile.absolutePath)
+    if (demoPictures == null) {
+        exclude("**/DemoShots*")
+    } else {
+        systemProperty("anything.demo", rootProject.file(demoPictures).absolutePath)
+        // The pictures are taken every time they are asked for.
+        outputs.upToDateWhen { false }
+        maxHeapSize = "2g"
+    }
     // File names are UTF-8, also where the computer that runs the tests
     // has no locale set (the JVM would write "?" for every other letter).
     environment("LC_ALL", "C.UTF-8")

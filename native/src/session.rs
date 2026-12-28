@@ -1018,6 +1018,22 @@ mod tests {
     }
 
     #[test]
+    fn a_result_says_when_its_file_was_changed_in_seconds() {
+        let (dir, session) = indexed(&[("letter.txt", "Dear all")]);
+        let changed = std::time::UNIX_EPOCH + std::time::Duration::from_millis(1_700_000_000_750);
+        fs::File::options()
+            .write(true)
+            .open(dir.path().join("docs/letter.txt"))
+            .unwrap()
+            .set_modified(changed)
+            .unwrap();
+        session.rescan();
+        assert!(session.wait_idle(60_000), "indexing takes too long");
+        let page = session.search(&request("letter"), 0, 50).unwrap().unwrap();
+        assert_eq!(page.results[0].mtime, 1_700_000_000);
+    }
+
+    #[test]
     fn results_come_in_pages_without_searching_again() {
         let files: Vec<(String, String)> = (0..30)
             .map(|i| {
