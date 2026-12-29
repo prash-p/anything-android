@@ -109,7 +109,11 @@ jobs:
 
           tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
           for apk in "$out"/*.apk; do
-            "$tools/apksigner" verify --print-certs "$apk" | grep -E "Signer #1 certificate (DN|SHA-256)"
+            # What apksigner calls the signer differs between its versions
+            # ("Signer #1", "V2 Signer:"): only what it says of the
+            # certificate is looked for.
+            certs=$("$tools/apksigner" verify --print-certs "$apk")
+            echo "$certs" | grep -E "certificate (DN|SHA-256 digest):"
           done
           jarsigner -verify "$out/anything-$VERSION.aab" | grep -q "jar verified"
           (cd "$out" && sha256sum anything-* > SHA256SUMS && cat SHA256SUMS)
