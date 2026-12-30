@@ -1,10 +1,36 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The tile of the icon: blue to violet, from the top left corner. -->
-<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
-    <gradient
-        android:angle="315"
-        android:startColor="#3FA0FF"
-        android:centerColor="#4F5BF0"
-        android:endColor="#7A2FE8"
-        android:type="linear" />
-</shape>
+<!-- The tile of the desktop icon (assets/logo.svg of the Anything
+     repository): blue to violet from its top left corner, and a shine over
+     that corner.
+
+     Both are measured on the 66dp that the drawing is in (21 to 87), and
+     not on the 108dp of this layer: a launcher shows only the 72dp in the
+     middle, and a round one less than that, which of a gradient over the
+     whole layer left its middle, one colour. Outside the 66dp the colours
+     of its corners go on. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path android:pathData="M0,0h108v108h-108z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="linear" android:startX="21" android:startY="21" android:endX="87" android:endY="87">
+                <item android:offset="0" android:color="#FF3FA0FF" />
+                <item android:offset="0.5" android:color="#FF4F5BF0" />
+                <item android:offset="1" android:color="#FF7A2FE8" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- The shine: its middle a quarter in and a tenth down, as on the desktop. -->
+    <path android:pathData="M0,0h108v108h-108z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="radial" android:centerX="37.5" android:centerY="27.6" android:gradientRadius="59.4">
+                <item android:offset="0" android:color="#47FFFFFF" />
+                <item android:offset="0.6" android:color="#00FFFFFF" />
+                <item android:offset="1" android:color="#00FFFFFF" />
+            </gradient>
+        </aapt:attr>
+    </path>
+</vector>

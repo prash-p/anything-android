@@ -216,7 +216,9 @@ cd native && cargo test          # the session and the worker, on this computer
 `testDebugUnitTest` builds the engine for the computer it runs on and loads
 it into the test JVM, so `EngineTest` calls exactly what the app calls.
 `ScreensTest` draws the screens (Robolectric, Roborazzi) and leaves pictures
-of them in `app/build/outputs/roborazzi`.
+of them in `app/build/outputs/roborazzi`. `IconTest` draws the icon as a
+launcher with round icons shows it, and holds its colours against those of
+the desktop's icon.
 
 The video at the top is made from pictures too: `DemoShots` runs the whole
 app on a storage made for it and takes them, only when it is asked to. See
