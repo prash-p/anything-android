@@ -253,7 +253,11 @@ Then, for each release:
 
 1. Say the version in `gradle.properties` (`anything.version=0.2.0`) and
    commit that. The number Android compares versions by follows from it.
-2. Tag the commit `v0.2.0` and push the tag.
+2. Publish, in one of two ways:
+   - **Actions → Release → Run workflow**, on `main`, with **Publish as a
+     release** ticked. The workflow makes the tag `v0.2.0` at that commit
+     itself.
+   - or tag the commit `v0.2.0` and push the tag.
 
 The workflow *Release* runs the tests, builds and signs, and makes a
 GitHub release with
@@ -263,7 +267,7 @@ GitHub release with
 - `anything-<version>.aab`, the app bundle that Google Play wants,
 - `SHA256SUMS`.
 
-Started by hand (Actions, Release, Run workflow) it builds the same files
+Started by hand without **Publish as a release** it builds the same files
 and keeps them with the run without releasing anything: the way to try a
 release build on a phone first.
 

@@ -1,8 +1,9 @@
 name: Release
 
-# A tag v<version> makes a release: the tests, then the signed APKs and the
-# app bundle for Google Play, attached to a GitHub release of that name.
-# Started by hand it builds the same files and keeps them with the run,
+# A tag v<version>, or a run started by hand on main with "publish" ticked,
+# makes a release: the tests, then the signed APKs and the app bundle for
+# Google Play, attached to a GitHub release of that name. Started by hand
+# without "publish" it builds the same files and keeps them with the run,
 # without releasing anything: for trying a release build on a phone.
 #
 # The signing key is in the secrets of the repository (see "Releasing" in
@@ -11,6 +12,11 @@ on:
   push:
     tags: ["v*"]
   workflow_dispatch:
+    inputs:
+      publish:
+        description: "Publish as a release (makes the tag v<version> at this commit)"
+        type: boolean
+        default: false
 
 concurrency:
   group: release-${{ github.ref }}
@@ -34,19 +40,39 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: The version
+      # Before the long builds: what can be known to be wrong already.
+      - name: The version, and whether it is released
         id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PUBLISH: ${{ inputs.publish }}
+          MAIN: ${{ github.event.repository.default_branch }}
         run: |
           version=$(sed -n 's/^anything\.version=//p' gradle.properties)
           if [ -z "$version" ]; then
             echo "::error::gradle.properties has no anything.version"
             exit 1
           fi
-          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "v$version" ]; then
-            echo "::error::The tag is $GITHUB_REF_NAME, but gradle.properties says version $version: the tag of that version is v$version"
-            exit 1
+          publish=false
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+              echo "::error::The tag is $GITHUB_REF_NAME, but gradle.properties says version $version: the tag of that version is v$version"
+              exit 1
+            fi
+            publish=true
+          elif [ "$PUBLISH" = true ]; then
+            if [ "$GITHUB_REF_NAME" != "$MAIN" ]; then
+              echo "::error::A release is published from $MAIN, and this run is on $GITHUB_REF_NAME"
+              exit 1
+            fi
+            if gh release view "v$version" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+              echo "::error::Version $version is released already: say the next one in gradle.properties"
+              exit 1
+            fi
+            publish=true
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "publish=$publish" >> "$GITHUB_OUTPUT"
 
       - name: The signing key
         env:
@@ -125,13 +151,15 @@ jobs:
           path: ${{ env.RELEASE_DIR }}
           if-no-files-found: error
 
+      # The tag of a run started by hand is made here, at the commit that
+      # was built; a tag that was pushed is there already and stays as it is.
       - name: GitHub release
-        if: github.ref_type == 'tag'
+        if: steps.version.outputs.publish == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.version.outputs.version }}
         run: |
-          gh release create "$GITHUB_REF_NAME" "$RELEASE_DIR"/* \
+          gh release create "v$VERSION" "$RELEASE_DIR"/* \
+            --target "$GITHUB_SHA" \
             --title "Anything for Android $VERSION" \
-            --generate-notes \
-            --verify-tag
+            --generate-notes
