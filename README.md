@@ -280,7 +280,10 @@ Without these the release build is made all the same, unsigned.
 
 For Google Play, upload the `.aab`. With Play App Signing, Google signs
 what users get with a key it keeps, and the key above is the *upload key*
-that proves the bundle is yours.
+that proves the bundle is yours. What else Play asks for before the app is
+on it, and what to answer, is in [`play`](play/README.md): the
+declarations, the listing with its pictures, the testers. Its privacy
+policy is [`PRIVACY.md`](PRIVACY.md).
 
 ## Working on the engine
 
