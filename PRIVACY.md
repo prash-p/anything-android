@@ -3,7 +3,7 @@
 *As of 30 December 2026.*
 
 Anything for Android ("the app") finds the files on your device by their
-names and by the text inside them. It is made by the developer of
+names and by the text inside them. It is made by the developer prash-p, the same developer of
 [Anything](https://github.com/prash-p/anything), the search program for
 desktop computers, and is free and open source.
 
