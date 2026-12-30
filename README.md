@@ -216,7 +216,9 @@ cd native && cargo test          # the session and the worker, on this computer
 `testDebugUnitTest` builds the engine for the computer it runs on and loads
 it into the test JVM, so `EngineTest` calls exactly what the app calls.
 `ScreensTest` draws the screens (Robolectric, Roborazzi) and leaves pictures
-of them in `app/build/outputs/roborazzi`.
+of them in `app/build/outputs/roborazzi`. `IconTest` draws the icon as a
+launcher with round icons shows it, and holds its colours against those of
+the desktop's icon.
 
 The video at the top is made from pictures too: `DemoShots` runs the whole
 app on a storage made for it and takes them, only when it is asked to. See
@@ -278,7 +280,10 @@ Without these the release build is made all the same, unsigned.
 
 For Google Play, upload the `.aab`. With Play App Signing, Google signs
 what users get with a key it keeps, and the key above is the *upload key*
-that proves the bundle is yours.
+that proves the bundle is yours. What else Play asks for before the app is
+on it, and what to answer, is in [`play`](play/README.md): the
+declarations, the listing with its pictures, the testers. Its privacy
+policy is [`PRIVACY.md`](PRIVACY.md).
 
 ## Working on the engine
 

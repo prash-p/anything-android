@@ -53,10 +53,11 @@
             android:strokeColor="#FFFFFF"
             android:strokeWidth="92"
             android:strokeLineCap="round" />
-        <path
-            android:pathData="M384,453a212,212 0,1 0,424 0a212,212 0,1 0,-424 0z"
-            android:strokeColor="#FFFFFF"
-            android:strokeWidth="66">
+        <!-- The glass and the ring around it are two paths: of one path
+             with a gradient inside and a plain colour around it, Android
+             draws the line around it with the gradient too, and the ring
+             was dark glass instead of white. -->
+        <path android:pathData="M384,453a212,212 0,1 0,424 0a212,212 0,1 0,-424 0z">
             <aapt:attr name="android:fillColor">
                 <gradient android:type="linear" android:startX="384" android:startY="241" android:endX="808" android:endY="665">
                     <item android:offset="0" android:color="#592B2F9E" />
@@ -64,6 +65,10 @@
                 </gradient>
             </aapt:attr>
         </path>
+        <path
+            android:pathData="M384,453a212,212 0,1 0,424 0a212,212 0,1 0,-424 0z"
+            android:strokeColor="#FFFFFF"
+            android:strokeWidth="66" />
         <!-- The bolt in the lens. -->
         <path
             android:pathData="M636,292L490,482H582L552,614L702,420H608Z"
