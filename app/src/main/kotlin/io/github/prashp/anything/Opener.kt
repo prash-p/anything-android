@@ -16,15 +16,26 @@ import java.io.File
 
 /** What can be done with a result: open it, share it, show where it is. */
 object Opener {
-    /** Open a file with the app that the user has for it; a folder in the Files app. */
+    /**
+     * Open a file with the app that the user has for it; a folder in the Files app.
+     *
+     * The app may write the file as well as read it. An editor that is
+     * given a file it can only read saves its changes as a copy somewhere
+     * else, and the file that was found stays as it was.
+     */
     fun open(context: Context, result: SearchResult): Boolean {
         if (result.isDir) return showFolder(context, result.path)
         val view = Intent(Intent.ACTION_VIEW)
             .setDataAndType(uriOf(context, result.path), mimeType(result.name))
-            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            .addFlags(
+                Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                    Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+                    Intent.FLAG_ACTIVITY_NEW_TASK,
+            )
         return start(context, view, R.string.no_app_opens_this)
     }
 
+    /** Whoever a file is shared with gets it to read: it is a copy they want, not the file. */
     fun share(context: Context, result: SearchResult): Boolean {
         val send = Intent(Intent.ACTION_SEND)
             .setType(mimeType(result.name))
